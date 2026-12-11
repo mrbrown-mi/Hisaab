@@ -131,3 +131,9 @@ Binary icon/logo assets are stored base64-encoded in `assets-base64/` and are
 restored automatically by `build.sh` (or run `sh restore-assets.sh` manually).
 The signing keystore is intentionally not in this repository; `build.sh`
 generates a fresh one under `private/` on first build.
+
+## Acknowledgements
+
+Inspired by the Paisa expense tracker's user experience. Hisaab Tracker is an
+independent app with original code and design, and is not affiliated with or
+endorsed by Paisa or its developer.
