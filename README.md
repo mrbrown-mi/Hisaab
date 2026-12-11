@@ -1,0 +1,133 @@
+# Hisaab Tracker (Android, standalone, formerly Daily Expense Tracker)
+
+Original, fully offline Android app (no INTERNET permission) for daily
+expenses, earnings and savings in SAR + BDT. Native Java, programmatic UI,
+no AndroidX/Gradle. Data is stored as JSON in app-private storage.
+Uninstalling deletes data, so use the in-app backup.
+
+Features: profile name + photo (system picker, stored privately, circular
+avatar on Home/Settings), full backup & restore to a single JSON file
+(entries, accounts, categories, budgets, goals, rate, profile + photo as
+base64; save to Downloads or share; restore validates the file, confirms,
+and keeps a safety copy until it succeeds), CSV export, home dashboard
+(greeting header, gradient balance card, today stat tiles, month summary,
+accounts, goal preview, recent activity), quick add with calculator keypad
+and colorful categories, accounts with opening balances, activity grouped
+by day with search/filters/edit/delete, weekly/monthly budgets, savings
+goals with contributions and per-month guidance, week/month/year reports,
+settings. v1.1 (versionCode 2) loads v1.0 data unchanged and installs over
+it as an update with the same signing key. v1.2 (versionCode 3) fixes the
+calculator keypad layout: keys are weighted LinearLayout rows with button
+min-width cleared (a wrap-content GridLayout + Buttons' 88dp default min
+width overflowed the dialog), plus an expression-result preview.
+v2.0 (versionCode 4) is a major UI redesign in a warm cream/peach/brown
+theme inspired by the user's Paisa screenshots (original implementation):
+bottom nav Home/Accounts/Reports/Search, greeting + avatar, peach total
+balance card with month selector, hide-amounts eye and Kept % pill,
+In/Out/Kept tiles with % vs previous month, overview cards (accounts,
+categories segmented bar, this-week bars, last-30-days sparkline, budgets,
+goals, spending-habits score ring), recent transactions, colored account
+cards with balance-trend charts, reports with month chips + quick insights,
+search with type chips, and a profile bottom sheet (theme System/Light/Dark,
+hide amounts, backup, export, customize). SAR is the default main currency
+(switchable to BDT). Smoothness: tab fade/slide transitions, ripple touch
+feedback, animated FAB/dialogs/profile sheet, balance count-up, animated
+progress bars. New prefs (theme, hide amounts, main currency) are stored in
+the same JSON and included in backups; v1.x data loads unchanged.
+
+v2.1 (versionCode 5) adds flexible CSV import (Profile sheet -> Data &
+Backup -> Import from Paisa (CSV), also Settings -> Backup & restore):
+delimiter/header-synonym detection, many date/amount formats, signed
+amounts, debit/credit columns, duplicate skipping (safe to re-import),
+transfers imported (see v2.2), other currencies imported as SAR with the original
+noted, preview before committing, safety copy + rollback. Parser is pure
+Java in CsvImporter.java; synthetic tests in test/ run on a JVM:
+javac -d test/classes src/com/mohammad/hisaabtracker/CsvImporter.java src/com/mohammad/hisaabtracker/Logic.java test/CsvImporterTest.java && java -cp test/classes CsvImporterTest test
+
+v2.2 (versionCode 6) fixes Paisa import balances: transfers are now a
+first-class type (from/to accounts, or single-account in/out; opening/
+initial-balance rows import as transfer-in) instead of being skipped.
+Transfers and balance adjustments affect account/total balances and trend
+charts only — never In/Out/Kept, reports, budgets, goals or category
+spending. Re-importing the same Paisa CSV after v2.1 recognizes the
+already-imported income/expense rows as duplicates (fingerprint unchanged)
+and adds only the previously-skipped transfers; the import preview shows
+transfer count, net balance effect, per-account effect, assumed-direction
+count, and a warning if the projected balance is negative. Accounts get
+an "Adjust balance" action (enter actual balance; the difference is stored
+as a dated Balance adjustment transfer). Add-entry gains a Transfer type
+with From/To pickers; Search gains a Transfers filter; CSV export adds
+from_account/to_account columns and round-trips. Tests: 54 JVM checks
+(javac -encoding UTF-8 ...).
+
+Arithmetic: spendable balance = opening + income - expenses - savings set
+aside +/- transfers. Savings count in Saved totals and goal progress.
+
+## Build
+Requires JDK 17 in ~/workspace/tools/jdk and Android SDK platform 34 +
+build-tools 34.0.0 in ~/workspace/tools/android-sdk (downloaded from
+Adoptium / dl.google.com). Then:
+
+    ./build.sh
+
+This compiles resources with aapt2, compiles Java against android.jar,
+dexes with d8, zipaligns and signs with apksigner. The signing keystore is
+generated on first build under private/ (password in
+private/keystore-password.txt, mode 600 — keep both backed up; future
+updates must be signed with the same key). Output APK is copied to
+~/workspace/your_files/daily-expense-tracker-apk/DailyExpenseTracker.apk
+
+v2.3 (versionCode 7) "magic" polish: staggered Home entrance, animated
+charts (segmented bar, week bars, sparkline, score ring, category donut),
+bottom-sheet Add Entry with category tile grid, account chips, person/place
+fields and save-as-template; Templates and Loans (lend/borrow with
+repayments via transfer entries, excluded from In/Out); People & Places
+overview cards; Daily check-in with entry streak and backup reminder;
+category movers vs last month; accent colours (peach/teal/blue/purple);
+aggregate caching and Search "show more" for large histories. Backup
+formatVersion 2 (old backups still restore; new fields default empty).
+CSV import maps person/place columns to fields while duplicate
+fingerprints still match pre-v2.3 imports. Tests: 69 JVM checks.
+
+v2.5 (versionCode 9, built 11 December 2026): entry sheet reordered
+(Name -> Date+Time -> Amount/calculator -> Description -> Account chips
+-> Category chips -> Person/Place -> Receipt -> big Add transaction
+button; + Add chips create account/category inline), separate
+description + time fields (CSV import parses time/description, legacy
+duplicate fingerprints preserved via combined-note variants), delete
+account (Accounts card menu, Settings list, account edit) with
+move-entries / delete-entries choices and last-account protection,
+Daily check-in card removed from Home, About section in Settings
+(logo, version/build date, "Created with Muse"), and optional receipt
+photo per entry (system picker, app-private storage, max 1600px JPEG,
+thumbnail + full-screen pinch-zoom viewer, included base64 in backup
+format v4; old backups restore without receipts). CSV export adds
+time/title/description/has_receipt columns.
+
+v2.6 (versionCode 10, built 11 December 2026): PACKAGE RENAMED to
+com.mohammad.hisaabtracker (provider authority likewise). Android treats
+this as a brand-new app: data does NOT carry over from
+com.mohammad.dailyexpensetracker. First run shows a welcome/migration
+dialog ("Restore backup" / "Start fresh"); backup format is unchanged, so
+a backup from the old app restores everything (entries, accounts,
+categories+emoji, templates, loans, goals, budgets, profile photo,
+receipts). Migration: back up in old app -> install new APK (second
+Hisaab Tracker icon) -> Restore backup -> verify -> uninstall old app.
+APK delivered as HisaabTracker.apk and also copied to the old
+DailyExpenseTracker.apk path. Also: deletable categories (Settings list
+Delete button, category edit dialog, long-press category chip in entry
+sheet) with move-entries (same type first, create/use Other, different-type
+warning) / delete-entries (double-confirm, receipts cleaned) choices;
+budgets move/merge or are removed, templates reassign, last category
+protected, and at least one category per type is auto-created if needed.
+Home greeting is time-of-day based (05-11 morning, 12-16 afternoon,
+17-20 evening, 21-04 night) with a random money quote under it (30
+original/proverb lines in Logic.QUOTES; new each cold start avoiding the
+last shown, tap quote for another with fade). Tests: 110 JVM checks.
+
+## GitHub note
+
+Binary icon/logo assets are stored base64-encoded in `assets-base64/` and are
+restored automatically by `build.sh` (or run `sh restore-assets.sh` manually).
+The signing keystore is intentionally not in this repository; `build.sh`
+generates a fresh one under `private/` on first build.

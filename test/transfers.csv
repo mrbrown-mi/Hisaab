@@ -1,0 +1,11 @@
+Date,Title,Amount,Type,Category,Account,From Account,To Account,Currency,Note
+2026-12-01,Move to savings,500,Transfer,Transfer,,Al Zaheer,Monthly Savings,SAR,
+2026-12-02,From savings,200,Transfer,Transfer,Al Zaheer,,,SAR,
+2026-12-03,To savings,-150,Transfer,Transfer,Al Zaheer,,,SAR,
+2026-12-04,Paired out,-300,Transfer,Transfer,Al Zaheer,,,SAR,Pair A
+2026-12-04,Paired in,300,Transfer,Transfer,Monthly Savings,,,SAR,Pair A
+2023-08-15,Opening balance,1722,Transfer,Opening balance,Al Zaheer,,,SAR,
+2026-12-05,Ambiguous,75,Transfer,Transfer,Al Zaheer,,,SAR,
+2026-12-06,No account,90,Transfer,Transfer,,,,SAR,
+2026-12-07,Explicit in,60,Transfer In,Transfer,Al Zaheer,,,SAR,
+2026-12-08,Explicit out,40,Transfer Out,Transfer,Al Zaheer,,,SAR,

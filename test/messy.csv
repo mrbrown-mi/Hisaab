@@ -1,0 +1,10 @@
+Date,Name,Amount,Transaction Type,Category,Account,Currency,Person,Place
+2026-12-01,Salary,3000,Income,Salary,Cash,SAR,,
+2026-12-01,Salary,3000,Income,Salary,Cash,SAR,,
+2026-12-02,Move to savings,500,Transfer,Savings,Bank,SAR,,
+not-a-date,Broken row,50,Expense,Food,Cash,SAR,,
+2026-12-03,No amount,,Expense,Food,Cash,SAR,,
+2026-12-04,Zero row,0,Expense,Food,Cash,SAR,,
+2026-12-05,Dinner with friend,80,Debit,Food,Cash,USD,Ahmed,Restaurant
+01 Dec 2026,Textual date lunch,20,Expense,Food,Cash,SAR,,
+1735689600000,Epoch row,15,Expense,Transport,Cash,SAR,,

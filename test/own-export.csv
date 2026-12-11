@@ -1,0 +1,7 @@
+date,type,amount,currency,category,account,from_account,to_account,goal,note
+2026-11-15,income,3000.00,SAR,"Salary","Cash","","","","November pay"
+2026-11-16,expense,45.50,SAR,"Food","Cash","","","","Lunch, with ""extra"" rice"
+2026-11-17,saving,500.00,SAR,"House Fund","Bank","","","New House",""
+2026-11-18,expense,1200.00,BDT,"Family","Cash","","","",""
+2026-11-19,transfer,250.00,SAR,"Transfer","Cash","Cash","Bank","","Move"
+2026-11-20,transfer,100.00,SAR,"Balance adjustment","Cash","","Cash","","Balance adjustment"

@@ -1,0 +1,188 @@
+package com.mohammad.hisaabtracker;
+
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.Locale;
+import java.util.Set;
+
+/** Pure, JVM-testable arithmetic for loans, streaks, backup reminders and emoji defaults. */
+public class Logic {
+    /** Amount still outstanding on a loan (never negative). */
+    public static double loanOutstanding(double amount, double repaid) {
+        return Math.max(0, round2(amount - repaid));
+    }
+
+    /** Balance effect of creating a loan: lending sends money out (-),
+     *  borrowing brings money in (+). Recorded as a transfer, so it never
+     *  counts as income or spending. */
+    public static double loanCreateEffect(String direction, double amount) {
+        return "borrowed".equals(direction) ? amount : -amount;
+    }
+
+    /** Balance effect of a repayment: being repaid brings money in (+),
+     *  repaying what you borrowed sends money out (-). */
+    public static double loanRepayEffect(String direction, double amount) {
+        return "borrowed".equals(direction) ? -amount : amount;
+    }
+
+    /** Apply a repayment, capped at the outstanding amount. Returns new repaid total. */
+    public static double applyRepayment(double amount, double repaid, double payment) {
+        double pay = Math.max(0, Math.min(payment, loanOutstanding(amount, repaid)));
+        return round2(repaid + pay);
+    }
+
+    public static double round2(double v) { return Math.round(v * 100.0) / 100.0; }
+
+    /** Consecutive days with at least one entry, ending today (or yesterday
+     *  if nothing logged yet today, so the streak is not shown broken early). */
+    public static int entryStreak(Set<String> entryDates, String today) {
+        try {
+            SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            Calendar c = Calendar.getInstance();
+            c.setTime(f.parse(today));
+            if (!entryDates.contains(today)) c.add(Calendar.DAY_OF_MONTH, -1);
+            int streak = 0;
+            while (entryDates.contains(f.format(c.getTime()))) {
+                streak++;
+                c.add(Calendar.DAY_OF_MONTH, -1);
+            }
+            return streak;
+        } catch (Exception e) { return 0; }
+    }
+
+    /** True when no backup was ever exported or the last one is over 7 days old. */
+    public static boolean backupDue(long lastBackupAt, long nowMillis) {
+        if (lastBackupAt <= 0) return true;
+        return nowMillis - lastBackupAt > 7L * 24 * 60 * 60 * 1000;
+    }
+
+    /** Default emoji for a category name (keyword match, order matters). */
+    public static String defaultCategoryEmoji(String name, String type) {
+        String n = name == null ? "" : name.toLowerCase(Locale.US);
+        if (containsAny(n, "remittance", "transfer to bd", "send money")) return "\uD83D\uDCB8"; // 💸
+        if (containsAny(n, "house fund", "home fund")) return "\uD83C\uDFE1"; // 🏡
+        if (containsAny(n, "emergency")) return "\uD83D\uDE91"; // 🚑
+        if (containsAny(n, "salad", "healthy")) return "\uD83E\uDD57"; // 🥗
+        if (containsAny(n, "grocer", "supermarket", "market")) return "\uD83D\uDED2"; // 🛒
+        if (containsAny(n, "food", "breakfast", "lunch", "dinner", "restaurant", "meal", "snack", "fruit", "coffee", "tea")) return "\uD83E\uDD6A"; // 🥪
+        if (containsAny(n, "transport", "car", "fuel", "petrol", "taxi", "bus", "travel")) return "\uD83D\uDE97"; // 🚗
+        if (containsAny(n, "rent", "housing", "house", "home")) return "\uD83C\uDFE0"; // 🏠
+        if (containsAny(n, "family", "kids", "children")) return "\uD83D\uDC6A"; // 👪
+        if (containsAny(n, "bill", "utility", "electric", "water")) return "\uD83E\uDDFE"; // 🧾
+        if (containsAny(n, "shopping", "clothes", "shoes")) return "\uD83D\uDECD\uFE0F"; // 🛍️
+        if (containsAny(n, "health", "medicine", "medical", "doctor", "pharmacy")) return "\uD83D\uDC8A"; // 💊
+        if (containsAny(n, "education", "school", "course", "book")) return "\uD83D\uDCDA"; // 📚
+        if (containsAny(n, "salary", "income", "bonus", "wage")) return "\uD83D\uDCB0"; // 💰
+        if (containsAny(n, "part time", "part-time", "business", "work", "job")) return "\uD83D\uDCBC"; // 💼
+        if (containsAny(n, "internet", "wifi", "mobile data", "phone")) return "\uD83C\uDF10"; // 🌐
+        if (containsAny(n, "ticket", "flight", "air")) return "\uD83C\uDF9F\uFE0F"; // 🎟️
+        if (containsAny(n, "entertainment", "movie", "cinema", "game")) return "\uD83C\uDF7F"; // 🍿
+        if (containsAny(n, "saving", "savings", "deposit")) return "\uD83D\uDC37"; // 🐷
+        if (containsAny(n, "transfer", "adjustment")) return "\u21C4"; // ⇄
+        if (containsAny(n, "gift")) return "\uD83C\uDF81"; // 🎁
+        if (containsAny(n, "other")) return "\uD83D\uDCE6"; // 📦
+        if ("income".equals(type)) return "\uD83D\uDCB0";
+        if ("saving".equals(type)) return "\uD83D\uDC37";
+        if ("transfer".equals(type)) return "\u21C4";
+        return "\uD83C\uDFF7\uFE0F"; // 🏷️
+    }
+
+    /** Default emoji for an account name. */
+    public static String defaultAccountEmoji(String name, String currency) {
+        String n = name == null ? "" : name.toLowerCase(Locale.US);
+        if (containsAny(n, "mobile", "bkash", "nagad", "rocket", "wallet app")) return "\uD83D\uDCF1"; // 📱
+        if (containsAny(n, "card", "visa", "mastercard")) return "\uD83D\uDCB3"; // 💳
+        if (containsAny(n, "bank", "savings account")) return "\uD83C\uDFE6"; // 🏦
+        if (containsAny(n, "cash")) return "\uD83D\uDCB5"; // 💵
+        if (containsAny(n, "saving")) return "\uD83D\uDC37"; // 🐷
+        if (containsAny(n, "zaheer", "mohammad", "personal")) return "\uD83D\uDC64"; // 👤
+        return "\uD83D\uDC5B"; // 👛
+    }
+
+    static boolean containsAny(String s, String... keys) {
+        for (String k : keys) if (s.contains(k)) return true;
+        return false;
+    }
+
+    /** "20:58" -> "8:58 PM"; "" or invalid -> "". */
+    public static String formatTime12(String hhmm) {
+        if (hhmm == null) return "";
+        String[] p = hhmm.trim().split(":");
+        if (p.length != 2) return "";
+        try {
+            int h = Integer.parseInt(p[0]), m = Integer.parseInt(p[1]);
+            if (h < 0 || h > 23 || m < 0 || m > 59) return "";
+            String ap = h >= 12 ? "PM" : "AM";
+            int h12 = h % 12; if (h12 == 0) h12 = 12;
+            return h12 + ":" + String.format(Locale.US, "%02d", m) + " " + ap;
+        } catch (Exception e) { return ""; }
+    }
+
+    /** Sort key for entry time within a day: empty time sorts last (desc order). */
+    public static String timeSortKey(String hhmm) {
+        return (hhmm == null || hhmm.length() == 0) ? "" : hhmm;
+    }
+
+    /** Time-of-day greeting: 05-11 morning, 12-16 afternoon,
+     *  17-20 evening, 21-04 night. */
+    public static String greetingForHour(int hour) {
+        if (hour >= 5 && hour < 12) return "Good morning";
+        if (hour >= 12 && hour < 17) return "Good afternoon";
+        if (hour >= 17 && hour < 21) return "Good evening";
+        return "Good night";
+    }
+
+    /** Short original / classic-proverb lines about expenses and saving. */
+    public static final String[] QUOTES = {
+        "Small leaks sink big ships — mind the little expenses.",
+        "A riyal saved today is a riyal that works for you tomorrow.",
+        "Count your hisaab before the month counts it for you.",
+        "Spend on needs first; wants can wait their turn.",
+        "Saving is not what is left after spending — spend what is left after saving.",
+        "Every big house fund starts with one small deposit.",
+        "A budget is a plan for your money, not a punishment.",
+        "Wealth grows quietly, one careful day at a time.",
+        "Know where every riyal goes, and fewer will wander off.",
+        "The best time to save was yesterday; the second best is today.",
+        "Impulse buys feel good for a minute; savings feel good for years.",
+        "Cut the expense you won't miss, keep the joy you will.",
+        "Remittance with a plan builds a home; without one, it just passes through.",
+        "A calm wallet makes a calm mind.",
+        "Track today, thank yourself at month's end.",
+        "Pay your savings first, like the most important bill of the month.",
+        "Pennies saved with patience become a family's safety net.",
+        "Your future self is watching today's choices — make them proud.",
+        "An expense written down is an expense under control.",
+        "Grow your savings like a tree: small, steady, and every season.",
+        "Beware of little expenses; a small leak will sink a great ship.",
+        "Money kept is money earned twice.",
+        "A goal without a daily hisaab is only a wish.",
+        "Spend less than you earn, and time will do the rest.",
+        "The road to a house in Bangladesh is paved with saved riyals.",
+        "Check your balance before your balance checks you.",
+        "Frugal today, free tomorrow.",
+        "A full savings jar starts with a single coin.",
+        "Plan the month on day one; enjoy it without worry.",
+        "Good hisaab, good sleep."
+    };
+
+    /** Random quote index, never repeating the current one. */
+    public static int nextQuoteIndex(int current, java.util.Random rnd) {
+        if (QUOTES.length <= 1) return 0;
+        int idx;
+        do { idx = rnd.nextInt(QUOTES.length); } while (idx == current);
+        return idx;
+    }
+
+    public static String datePlusDays(String date, int days) {
+        try {
+            SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+            Calendar c = Calendar.getInstance();
+            c.setTime(f.parse(date));
+            c.add(Calendar.DAY_OF_MONTH, days);
+            Date d = c.getTime();
+            return f.format(d);
+        } catch (Exception e) { return date; }
+    }
+}
