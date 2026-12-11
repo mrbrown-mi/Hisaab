@@ -140,6 +140,4 @@ endorsed by Paisa or its developer.
 
 ## Built with Muse
 
-Hisaab Tracker was designed and built with **Muse**, Mohammad's personal AI
-agent — from the first expense-tracker idea through the SAR + BDT design,
-Paisa CSV import, receipt attachments, and this release.
+Hisaab Tracker was designed and built with **Muse**, from the first expense-tracker idea through the SAR + BDT design, receipt attachments, and this release.
