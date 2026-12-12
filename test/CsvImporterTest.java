@@ -293,6 +293,20 @@ public class CsvImporterTest {
         check("amount: thousands", "1,234.50".equals(Logic.formatAmount(1234.5, true)));
         check("home cards: 11 keys", Logic.HOME_CARDS.length == 11);
 
+        // v2.9 detail aggregates + swipe snap
+        check("share: 69pct", Math.abs(Logic.percentShare(43257, 62326) - 69.4) < 0.1);
+        check("share: zero total", Logic.percentShare(5, 0) == 0);
+        check("share: full", Logic.percentShare(10, 10) == 100);
+        check("pctchange: up", Math.abs(Logic.percentChange(150, 100).doubleValue() - 50) < 0.001);
+        check("pctchange: down", Math.abs(Logic.percentChange(50, 100).doubleValue() + 50) < 0.001);
+        check("pctchange: prev zero null", Logic.percentChange(50, 0) == null);
+        check("swipe: left opens edit", Logic.swipeSnapTarget(-60f, 100f) == -100f);
+        check("swipe: right opens delete", Logic.swipeSnapTarget(60f, 100f) == 100f);
+        check("swipe: small drag closes", Logic.swipeSnapTarget(20f, 100f) == 0f);
+        check("swipe: zero reveal", Logic.swipeSnapTarget(60f, 0f) == 0f);
+        check("avg: per entry", Logic.averagePerEntry(100, 4) == 25);
+        check("avg: no entries", Logic.averagePerEntry(100, 0) == 0);
+
         System.out.println("---- " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

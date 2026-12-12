@@ -252,6 +252,30 @@ public class Logic {
     public static String formatAmount(double v, boolean decimals) {
         return String.format(Locale.US, decimals ? "%,.2f" : "%,.0f", v);
     }
+    // ---------- v2.9 detail / swipe helpers ----------
+    /** Share of a total as a percentage (0 when total is 0). */
+    public static double percentShare(double part, double total) {
+        if (total == 0) return 0;
+        return part / total * 100.0;
+    }
+    /** Percent change vs previous; null when previous is zero. */
+    public static Double percentChange(double current, double previous) {
+        if (previous == 0) return null;
+        return Double.valueOf((current - previous) / Math.abs(previous) * 100.0);
+    }
+    /** Where a swiped row should snap: -reveal (Edit, swiped left),
+     *  +reveal (Delete, swiped right), or 0 (closed). */
+    public static float swipeSnapTarget(float translationX, float revealPx) {
+        if (revealPx <= 0) return 0f;
+        if (translationX <= -revealPx * 0.45f) return -revealPx;
+        if (translationX >= revealPx * 0.45f) return revealPx;
+        return 0f;
+    }
+    /** Average amount per entry (0 when no entries). */
+    public static double averagePerEntry(double total, int count) {
+        return count <= 0 ? 0 : round2(total / count);
+    }
+
     /** Home overview card keys in display order. */
     public static final String[] HOME_CARDS = {
         "accounts","categories","week","last30","budgets","goals",

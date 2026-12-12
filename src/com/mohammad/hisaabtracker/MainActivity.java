@@ -27,6 +27,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.content.res.ColorStateList;
 import android.view.Window;
 import android.view.animation.DecelerateInterpolator;
+import android.view.ViewConfiguration;
 import android.animation.ValueAnimator;
 import android.net.Uri;
 import android.os.Build;
@@ -41,6 +42,7 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
@@ -122,6 +124,65 @@ public class MainActivity extends Activity {
 
     String screen = "Home";
     String settingsSection = null; // null = Settings hub, else sub-screen key
+    // v2.9 detail navigation: back stack of encoded frames
+    // "screen|settingsSection|detailAccountId|detailCategoryId"
+    final ArrayList<String> navStack = new ArrayList<String>();
+    long detailAccountId = 0, detailCategoryId = 0;
+    int detailAccountTxLimit = 60, detailCategoryTxLimit = 60;
+    boolean accountCatDonut = false;
+    int navDirection = 0; // 1 forward, -1 back, 0 tab/refresh (for transitions)
+    View openSwipeFg = null; // foreground of the currently swiped-open row
+    void closeOpenSwipe(View except){
+        if(openSwipeFg!=null && openSwipeFg!=except){
+            final View fg=openSwipeFg;
+            fg.animate().translationX(0f).setDuration(260)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        }
+        if(except==null) openSwipeFg=null;
+    }
+    String encodeFrame(){
+        return screen+"|"+(settingsSection==null?"":settingsSection)
+            +"|"+detailAccountId+"|"+detailCategoryId;
+    }
+    void pushFrame(){ navStack.add(encodeFrame()); }
+    boolean isDetailScreen(){ return "AccountDetail".equals(screen)||"CategoryDetail".equals(screen); }
+    Account accountByIdExact(long id){ for(Account a:accounts) if(a.id==id) return a; return null; }
+    // v2.8 scroll/state memory: scrollY per screen key (tab, Settings hub/sub-screen, ...)
+    final HashMap<String,Integer> scrollPositions = new HashMap<String,Integer>();
+    String currentScrollKey = null; // key of the content currently on screen
+    String scrollKeyFor(String scr){
+        if("Settings".equals(scr))
+            return "Settings:"+(settingsSection==null?"hub":settingsSection);
+        if("AccountDetail".equals(scr)) return "AccountDetail:"+detailAccountId;
+        if("CategoryDetail".equals(scr)) return "CategoryDetail:"+detailCategoryId;
+        return scr;
+    }
+    void captureScroll(){
+        if(scrollView!=null && currentScrollKey!=null)
+            scrollPositions.put(currentScrollKey,Integer.valueOf(scrollView.getScrollY()));
+    }
+    void rememberHScroll(final HorizontalScrollView hsv,final String key){
+        Integer saved=scrollPositions.get("h:"+key);
+        final int targetX=saved==null?0:saved.intValue();
+        if(targetX>0) hsv.post(new Runnable(){ public void run(){ hsv.scrollTo(targetX,0); }});
+        hsv.setOnScrollChangeListener(new View.OnScrollChangeListener(){
+            public void onScrollChange(View v,int x,int y,int ox,int oy){
+                scrollPositions.put("h:"+key,Integer.valueOf(x));
+            }});
+    }
+    void restoreScroll(final int targetY){
+        if(scrollView==null) return;
+        if(targetY<=0){ scrollView.scrollTo(0,0); return; }
+        // restore after the rebuilt content is laid out, clamped to max scroll;
+        // run twice (post + short delay) so late-measuring cards/charts settle
+        final Runnable r=new Runnable(){ public void run(){
+            if(scrollView==null||content==null) return;
+            int max=Math.max(0,content.getHeight()-scrollView.getHeight());
+            scrollView.scrollTo(0,Math.min(targetY,max));
+        }};
+        scrollView.post(r);
+        scrollView.postDelayed(r,60);
+    }
     // v2.7 preferences (defaults = pre-v2.7 behaviour)
     boolean prefQuote = true;
     boolean prefDecimals = true;
@@ -169,10 +230,24 @@ public class MainActivity extends Activity {
 
     protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
+        captureScroll();
         out.putString("screen",screen);
         out.putString("settingsSection",settingsSection);
         out.putString("homeMonth",homeMonth);
         out.putString("reportMonth",reportMonth);
+        out.putString("searchText",searchText);
+        out.putString("filterType",filterType);
+        out.putString("filterMonth",filterMonth);
+        out.putInt("searchLimit",searchLimit);
+        out.putString("reportPeriod",reportPeriod);
+        out.putSerializable("scrollPositions",new HashMap<String,Integer>(scrollPositions));
+        out.putLong("detailAccountId",detailAccountId);
+        out.putLong("detailCategoryId",detailCategoryId);
+        out.putStringArrayList("navStack",new ArrayList<String>(navStack));
+    }
+    protected void onPause(){
+        captureScroll();
+        super.onPause();
     }
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -180,26 +255,105 @@ public class MainActivity extends Activity {
             String sc=b.getString("screen"); if(sc!=null) screen=sc;
             settingsSection=b.getString("settingsSection");
             homeMonth=b.getString("homeMonth"); reportMonth=b.getString("reportMonth");
+            String st=b.getString("searchText"); if(st!=null) searchText=st;
+            String ft=b.getString("filterType"); if(ft!=null) filterType=ft;
+            String fm=b.getString("filterMonth"); if(fm!=null) filterMonth=fm;
+            searchLimit=b.getInt("searchLimit",100);
+            String rp=b.getString("reportPeriod"); if(rp!=null) reportPeriod=rp;
+            detailAccountId=b.getLong("detailAccountId",0);
+            detailCategoryId=b.getLong("detailCategoryId",0);
+            ArrayList<String> ns=b.getStringArrayList("navStack");
+            if(ns!=null){ navStack.clear(); navStack.addAll(ns); }
+            try{
+                java.io.Serializable sp=b.getSerializable("scrollPositions");
+                if(sp instanceof HashMap){
+                    for(Object e:((HashMap)sp).entrySet()){
+                        Map.Entry en=(Map.Entry)e;
+                        if(en.getKey() instanceof String && en.getValue() instanceof Integer)
+                            scrollPositions.put((String)en.getKey(),(Integer)en.getValue());
+                    }
+                }
+            }catch(Exception ignored){}
         }
         load();
         applyTheme();
         buildShell();
+        registerPredictiveBack();
         show(screen);
         if (b == null && !splashShown) showSplash();
         else if (!welcomeDone) maybeShowWelcome();
     }
-    public void onBackPressed() {
+    // Returns true when the back press was handled in-app.
+    boolean handleBack() {
         if (splashOverlay != null && splashOverlay.getParent() != null) {
             if (splashHandler != null && splashRunnable != null)
                 splashHandler.removeCallbacks(splashRunnable);
             if (splashRunnable != null) splashRunnable.run();
-            return;
+            return true;
+        }
+        if (isDetailScreen() && !navStack.isEmpty()) {
+            String frame = navStack.remove(navStack.size()-1);
+            String[] parts = frame.split("\\|",-1);
+            settingsSection = parts.length>1&&parts[1].length()>0?parts[1]:null;
+            try{
+                detailAccountId = parts.length>2?Long.parseLong(parts[2]):0;
+                detailCategoryId = parts.length>3?Long.parseLong(parts[3]):0;
+            }catch(Exception ignored){}
+            navDirection = -1;
+            show(parts[0]);
+            return true;
         }
         if ("Settings".equals(screen) && settingsSection != null) {
-            settingsSection = null; show("Settings"); return;
+            settingsSection = null; navDirection = -1; show("Settings"); return true;
         }
-        if (!"Home".equals(screen)) { settingsSection = null; show("Home"); return; }
-        super.onBackPressed();
+        if (!"Home".equals(screen)) {
+            settingsSection = null; navStack.clear(); navDirection = -1; show("Home"); return true;
+        }
+        return false;
+    }
+    public void onBackPressed() {
+        if (!handleBack()) super.onBackPressed();
+    }
+    // Predictive back (API 33+): preview the in-app back transition while the
+    // gesture is in progress, commit on release, reset if cancelled.
+    void registerPredictiveBack(){
+        if (Build.VERSION.SDK_INT < 33) return;
+        try{
+            android.window.OnBackInvokedCallback cb =
+                new android.window.OnBackInvokedCallback(){
+                    public void onBackStarted(android.window.BackEvent e){
+                        if(content!=null && (isDetailScreen()
+                                || ("Settings".equals(screen)&&settingsSection!=null)
+                                || !"Home".equals(screen))){
+                            content.animate().cancel();
+                        }
+                    }
+                    public void onBackProgressed(android.window.BackEvent e){
+                        if(content==null) return;
+                        float p = e.getProgress();
+                        float dir = e.getSwipeEdge()==android.window.BackEvent.EDGE_LEFT?1f:-1f;
+                        content.setTranslationX(dir*dp(56)*p);
+                        content.setAlpha(1f-0.25f*p);
+                        float sc = 1f-0.04f*p;
+                        content.setScaleX(sc); content.setScaleY(sc);
+                    }
+                    public void onBackCancelled(){
+                        if(content==null) return;
+                        content.animate().translationX(0f).alpha(1f)
+                            .scaleX(1f).scaleY(1f).setDuration(260)
+                            .setInterpolator(new DecelerateInterpolator()).start();
+                    }
+                    public void onBackInvoked(){
+                        if(content!=null){
+                            content.setTranslationX(0f); content.setAlpha(1f);
+                            content.setScaleX(1f); content.setScaleY(1f);
+                        }
+                        if(!handleBack()) finish();
+                    }
+                };
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+        }catch(Exception ignored){}
     }
     protected void onDestroy() {
         if (splashHandler != null && splashRunnable != null)
@@ -256,7 +410,7 @@ public class MainActivity extends Activity {
     void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
     android.content.Context themedCtx(){
         return new android.view.ContextThemeWrapper(this,
-            dark?android.R.style.Theme_Material_Dialog_Alert:android.R.style.Theme_Material_Light_Dialog_Alert);
+            dark?R.style.AppDialogThemeDark:R.style.AppDialogThemeLight);
     }
     AlertDialog.Builder builder(){ return new AlertDialog.Builder(themedCtx()); }
 
@@ -818,7 +972,7 @@ public class MainActivity extends Activity {
     void animateIn(final View v){ animateIn(v,0); }
     void animateIn(final View v,long delay){
         v.setAlpha(0f); v.setTranslationY(dp(16));
-        v.animate().alpha(1f).translationY(0f).setDuration(320).setStartDelay(delay)
+        v.animate().alpha(1f).translationY(0f).setDuration(360).setStartDelay(delay)
             .setInterpolator(new DecelerateInterpolator()).start();
     }
     void staggerIn(LinearLayout parent){
@@ -880,7 +1034,7 @@ public class MainActivity extends Activity {
         LinearLayout h=hRow(); h.setPadding(0,dp(4),0,dp(10));
         ImageView mark=logoView(44);
         mark.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
-            if(!"Home".equals(screen)){ screen="Home"; show(screen); } }});
+            if(!"Home".equals(screen)){ navStack.clear(); settingsSection=null; navDirection=0; screen="Home"; show(screen); } }});
         h.addView(mark);
         h.addView(tv(title,24,true,cText),new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
         View av=profileAvatarView(46);
@@ -1094,6 +1248,12 @@ public class MainActivity extends Activity {
             if("Accounts".equals(screen)) showAccountDialog(null);
             else if("Templates".equals(screen)) showTemplateDialog(null);
             else if("Loans".equals(screen)) showLoanDialog(null);
+            else if("AccountDetail".equals(screen))
+                showTxDialog(null,prefDefaultEntryType,0,null,detailAccountId,0);
+            else if("CategoryDetail".equals(screen)){
+                Category dc=categoryById(detailCategoryId);
+                showTxDialog(null,dc!=null?dc.type:prefDefaultEntryType,0,null,0,detailCategoryId);
+            }
             else showTxDialog(null,prefDefaultEntryType,0);
         }});
         root.addView(fabBtn);
@@ -1124,7 +1284,7 @@ public class MainActivity extends Activity {
             item.setBackground(rippleBg(Color.TRANSPARENT,18));
             item.setClickable(true); item.setFocusable(true);
             item.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
-                if(!it.equals(screen)){ settingsSection=null; screen=it; show(screen); }
+                if(!it.equals(screen)){ settingsSection=null; navStack.clear(); navDirection=0; screen=it; show(screen); }
             }});
             navBar.addView(item,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
             if(sel){ icon.setScaleX(0.85f); icon.setScaleY(0.85f);
@@ -1133,10 +1293,36 @@ public class MainActivity extends Activity {
         }
     }
     void show(String s){
-        screen=s; buildNav(); content.removeAllViews();
+        captureScroll(); // remember where we left the screen we're leaving/refreshing
+        // detail entity deleted while viewing it: fall back to its parent list
+        if("AccountDetail".equals(s)&&accountByIdExact(detailAccountId)==null){
+            if(!navStack.isEmpty()){ handleBack(); return; }
+            s="Accounts";
+        }
+        if("CategoryDetail".equals(s)&&categoryById(detailCategoryId)==null){
+            if(!navStack.isEmpty()){ handleBack(); return; }
+            s="Reports";
+        }
+        screen=s;
+        closeOpenSwipe(null); openSwipeFg=null;
+        final String key=scrollKeyFor(s);
+        final boolean sameScreen=key.equals(currentScrollKey);
+        Integer savedY=scrollPositions.get(key);
+        final int targetY=savedY==null?0:savedY.intValue();
+        currentScrollKey=key;
+        buildNav();
+        if(navBar!=null) navBar.setVisibility(isDetailScreen()?View.GONE:View.VISIBLE);
+        content.animate().cancel();
+        content.setAlpha(1f); content.setTranslationX(0f); content.setTranslationY(0f);
+        content.setScaleX(1f); content.setScaleY(1f);
+        content.removeAllViews();
         if(scrollView!=null) scrollView.scrollTo(0,0);
         if(fabBtn!=null){
             fabBtn.setVisibility(("Reports".equals(s)||"Settings".equals(s))?View.GONE:View.VISIBLE);
+            // detail screens hide the bottom nav, so the FAB sits lower
+            FrameLayout.LayoutParams fp2=(FrameLayout.LayoutParams)fabBtn.getLayoutParams();
+            fp2.setMargins(0,0,dp(18),dp(isDetailScreen()?24:88));
+            fabBtn.setLayoutParams(fp2);
             fabBtn.setText("Accounts".equals(s)?"\u25ad+":"+");
             fabBtn.setTextSize("Accounts".equals(s)?19:28);
             fabBtn.setContentDescription("Templates".equals(s)?"Add template":"Loans".equals(s)?"Add loan":"Add entry");
@@ -1150,7 +1336,20 @@ public class MainActivity extends Activity {
         else if("Settings".equals(s)) showSettings();
         else if("Templates".equals(s)) showTemplates();
         else if("Loans".equals(s)) showLoans();
-        if("Home".equals(s)) staggerIn(content); else animateIn(content);
+        else if("AccountDetail".equals(s)) showAccountDetail();
+        else if("CategoryDetail".equals(s)) showCategoryDetail();
+        // Transitions: forward/back slide, tab switch gentle fade-rise.
+        // Same-screen refreshes and scroll-restore returns never replay them.
+        int dir=navDirection; navDirection=0;
+        if(!sameScreen && dir!=0){
+            content.setAlpha(0f);
+            content.setTranslationX(dp(dir>0?44:-44));
+            content.animate().alpha(1f).translationX(0f).setDuration(360)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        } else if(targetY<=0 && !sameScreen){
+            if("Home".equals(s)) staggerIn(content); else animateIn(content);
+        }
+        restoreScroll(targetY);
     }
 
     LinearLayout totalsCard(String title,String from,String to){
@@ -1322,8 +1521,11 @@ public class MainActivity extends Activity {
         int shownAcc=0;
         for(Account acc:accounts){
             if(shownAcc>=3) break;
+            final Account stripAcc=acc;
             LinearLayout strip=new LinearLayout(this); strip.setOrientation(LinearLayout.VERTICAL);
-            strip.setBackground(roundBg(accCols[shownAcc%accCols.length],16));
+            makeTappable(strip,accCols[shownAcc%accCols.length],16);
+            strip.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                openAccountDetail(stripAcc); }});
             strip.setPadding(dp(14),dp(10),dp(14),dp(10));
             strip.addView(tv(accEmoji(acc)+"  "+acc.name,14,true,Color.WHITE));
             strip.addView(tv(money(acc.currency,accountBalance(acc)),13,false,0xE6FFFFFF));
@@ -1361,6 +1563,11 @@ public class MainActivity extends Activity {
             TextView dot=tv("\u25cf",12,false,colorForCatName(top.getKey())); tr2.addView(dot);
             tr2.addView(tv("  "+catEmoji(categoryByName(top.getKey()))+" "+top.getKey(),14,true,cText),new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
             tr2.addView(tv(moneyWhole(cur,top.getValue().doubleValue()),14,true,cText));
+            tr2.setPadding(dp(6),dp(8),dp(6),dp(8));
+            makeTappable(tr2,Color.TRANSPARENT,12);
+            final Category topCat=categoryByName(top.getKey());
+            tr2.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                openCategoryDetail(topCat); }});
             catCard.addView(tr2);
         }
         if(homeCard("categories")) content.addView(catCard);
@@ -1463,6 +1670,8 @@ public class MainActivity extends Activity {
             tplCard.addView(tv("No templates yet. Save frequent entries for one-tap adding.",13,false,cMuted));
         } else {
             HorizontalScrollView thsv=new HorizontalScrollView(MainActivity.this);
+            thsv.setHorizontalScrollBarEnabled(false);
+            rememberHScroll(thsv,"Home:templates");
             thsv.setHorizontalScrollBarEnabled(false);
             LinearLayout trow=hRow();
             for(final Template tp:templates){
@@ -1642,6 +1851,11 @@ public class MainActivity extends Activity {
             double d=e.getValue().doubleValue();
             r.addView(tv((d>0?"\u2197 ":"\u2198 ")+moneyWhole(cur,Math.abs(d))+" vs last month",
                 13,true,d>0?cExpense:cIncome));
+            r.setPadding(dp(6),dp(6),dp(6),dp(6));
+            makeTappable(r,Color.TRANSPARENT,12);
+            final Category moverCat=categoryByName(e.getKey());
+            r.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                openCategoryDetail(moverCat); }});
             hab.addView(r); shownMovers++;
         }
         if(homeCard("habits")) content.addView(hab);
@@ -1753,17 +1967,539 @@ public class MainActivity extends Activity {
             :(isTransfer&&t.fromAccountId==0&&t.toAccountId!=0?"+ "
             :(isTransfer&&t.toAccountId==0&&t.fromAccountId!=0?"\u2212 ":""));
         r.addView(tv(sign+money(txCurrency(t),t.amount),prefRowCompact?14:16,true,col));
-        r.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ showTxDialog(t,t.type,t.goalId);} });
-        r.setOnLongClickListener(new View.OnLongClickListener(){ public boolean onLongClick(View v){ confirmDeleteTx(t); return true;} });
-        return r;
+        return swipeWrapRow(r,t);
+    }
+    // Wrap a transaction row with swipe actions: swipe LEFT reveals Edit
+    // (button on the right), swipe RIGHT reveals Delete (button on the left).
+    // Tap opens the Edit/Delete action sheet; long-press does the same.
+    View swipeWrapRow(final LinearLayout row,final Tx t){
+        final int reveal=dp(92);
+        FrameLayout root=new FrameLayout(this);
+        root.setLayoutParams(lpM(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,0,0,0,0));
+        // action layer behind the row
+        LinearLayout actions=hRow();
+        Button delBtn=btn("\uD83D\uDDD1\nDelete",cExpense,Color.WHITE);
+        delBtn.setTextSize(13); delBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        delBtn.setBackground(roundBg(cExpense,16));
+        delBtn.setContentDescription("Delete entry");
+        actions.addView(delBtn,new LinearLayout.LayoutParams(reveal,
+            ViewGroup.LayoutParams.MATCH_PARENT));
+        actions.addView(new View(this),
+            new LinearLayout.LayoutParams(0,1,1f));
+        Button editBtn=btn("\u270E\nEdit",0xFF0B7285,Color.WHITE);
+        editBtn.setTextSize(13); editBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        editBtn.setBackground(roundBg(0xFF0B7285,16));
+        editBtn.setContentDescription("Edit entry");
+        actions.addView(editBtn,new LinearLayout.LayoutParams(reveal,
+            ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(actions,new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT));
+        // foreground row (opaque so actions stay hidden until swiped)
+        row.setBackground(roundBg(cCard,16));
+        row.setPadding(dp(8),dp(prefRowCompact?3:7),dp(8),dp(prefRowCompact?3:7));
+        root.addView(row,new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
+        delBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            closeOpenSwipe(null); confirmDeleteTx(t); }});
+        editBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            closeOpenSwipe(null); showTxDialog(t,t.type,t.goalId); }});
+        final int slop=ViewConfiguration.get(this).getScaledTouchSlop();
+        final float[] downX={0},downY={0},startTx={0};
+        final boolean[] dragging={false},longFired={false};
+        final long[] downAt={0};
+        final Runnable longPress=new Runnable(){ public void run(){
+            if(!dragging[0]){ longFired[0]=true; closeOpenSwipe(null);
+                showTxActionSheet(t); } }};
+        row.setOnTouchListener(new View.OnTouchListener(){
+            public boolean onTouch(View v,MotionEvent e){
+                switch(e.getActionMasked()){
+                    case MotionEvent.ACTION_DOWN:
+                        downX[0]=e.getRawX(); downY[0]=e.getRawY();
+                        startTx[0]=row.getTranslationX();
+                        dragging[0]=false; longFired[0]=false;
+                        downAt[0]=System.currentTimeMillis();
+                        if(openSwipeFg!=null&&openSwipeFg!=row) closeOpenSwipe(row);
+                        row.postDelayed(longPress,480);
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dx=e.getRawX()-downX[0], dy=e.getRawY()-downY[0];
+                        if(!dragging[0]&&Math.abs(dx)>slop
+                                &&Math.abs(dx)>Math.abs(dy)*1.2f){
+                            dragging[0]=true;
+                            row.removeCallbacks(longPress);
+                            ViewParent par=row.getParent();
+                            if(par!=null) par.requestDisallowInterceptTouchEvent(true);
+                        }
+                        if(dragging[0]){
+                            float tx=Math.max(-reveal,Math.min(reveal,startTx[0]+dx));
+                            row.setTranslationX(tx);
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL: {
+                        row.removeCallbacks(longPress);
+                        ViewParent par=row.getParent();
+                        if(par!=null) par.requestDisallowInterceptTouchEvent(false);
+                        if(longFired[0]) return true;
+                        if(dragging[0]&&e.getActionMasked()==MotionEvent.ACTION_UP){
+                            float target=Logic.swipeSnapTarget(row.getTranslationX(),reveal);
+                            row.animate().translationX(target).setDuration(280)
+                                .setInterpolator(new DecelerateInterpolator()).start();
+                            openSwipeFg=target!=0?row:null;
+                        } else if(dragging[0]){
+                            row.animate().translationX(0f).setDuration(260)
+                                .setInterpolator(new DecelerateInterpolator()).start();
+                            if(openSwipeFg==row) openSwipeFg=null;
+                        } else if(e.getActionMasked()==MotionEvent.ACTION_UP
+                                &&System.currentTimeMillis()-downAt[0]<600){
+                            if(startTx[0]!=0){
+                                // tap while open just closes the row
+                                row.animate().translationX(0f).setDuration(260)
+                                    .setInterpolator(new DecelerateInterpolator()).start();
+                                if(openSwipeFg==row) openSwipeFg=null;
+                            } else showTxActionSheet(t);
+                        }
+                        dragging[0]=false;
+                        return true;
+                    }
+                }
+                return false;
+            }});
+        row.setContentDescription("Transaction. Tap for actions, swipe left to edit, swipe right to delete.");
+        return root;
+    }
+    void duplicateTx(Tx t){
+        Tx n=new Tx();
+        n.id=nextId++; n.type=t.type; n.amount=t.amount;
+        n.categoryId=t.categoryId; n.accountId=t.accountId;
+        n.fromAccountId=t.fromAccountId; n.toAccountId=t.toAccountId;
+        n.date=today(); n.time=nowTime(); n.note=t.note;
+        n.description=t.description; n.person=t.person; n.place=t.place;
+        n.goalId=t.goalId; n.receipt=""; // receipt file stays with the original
+        txs.add(n); save(); show(screen);
+        toast("Duplicated for today");
+    }
+    // Bottom action sheet for a transaction: summary + Edit/Delete/etc.
+    void showTxActionSheet(final Tx t){
+        Category cat=categoryById(t.categoryId);
+        Account acc=accountById(t.accountId);
+        final Dialog dialog=new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout sheet=new LinearLayout(this); sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(20),dp(12),dp(20),dp(24));
+        GradientDrawable bg=new GradientDrawable(); bg.setColor(cBg);
+        bg.setCornerRadii(new float[]{dp(28),dp(28),dp(28),dp(28),0,0,0,0});
+        sheet.setBackground(bg);
+        View grab=new View(this);
+        grab.setBackground(roundBg(cBorder,3));
+        LinearLayout.LayoutParams glp=new LinearLayout.LayoutParams(dp(44),dp(5));
+        glp.gravity=Gravity.CENTER_HORIZONTAL; glp.setMargins(0,0,0,dp(14));
+        grab.setLayoutParams(glp); sheet.addView(grab);
+        LinearLayout head=hRow();
+        head.addView(cat!=null?categoryAvatar(cat)
+            :emojiTile(Logic.defaultCategoryEmoji(t.type,t.type),t.type,catColor(cat)));
+        LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+        String title=t.note!=null&&t.note.length()>0?t.note:(cat==null?t.type:cat.name);
+        TextView titleV=tv(title,18,true,cText); titleV.setMaxLines(1);
+        titleV.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        mid.addView(titleV);
+        StringBuilder sub=new StringBuilder(prettyDate(t.date));
+        String t12=Logic.formatTime12(t.time);
+        if(t12.length()>0) sub.append(" \u00b7 ").append(t12);
+        if(acc!=null) sub.append(" \u00b7 ").append(acc.name);
+        if(cat!=null) sub.append(" \u00b7 ").append(cat.name);
+        mid.addView(tv(sub.toString(),13,false,cMuted));
+        head.addView(mid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        int col="transfer".equals(t.type)?0xFF0B7285
+            :("income".equals(t.type)?cIncome:("saving".equals(t.type)?cSaving:cExpense));
+        head.addView(tv(money(txCurrency(t),t.amount),18,true,col));
+        sheet.addView(head); addSpacer(sheet,16);
+        final Runnable dismiss=new Runnable(){ public void run(){ dialog.dismiss(); }};
+        addSheetAction(sheet,"\u270E  Edit",cAccent,cOnAccent,new Runnable(){
+            public void run(){ dismiss.run(); showTxDialog(t,t.type,t.goalId); }});
+        addSheetAction(sheet,"\u29C9  Duplicate",cInput,cText,new Runnable(){
+            public void run(){ dismiss.run(); duplicateTx(t); }});
+        if(t.receipt!=null&&t.receipt.length()>0)
+            addSheetAction(sheet,"\uD83D\uDCCE  View receipt",cInput,cText,new Runnable(){
+                public void run(){ dismiss.run(); showReceiptViewer(t); }});
+        addSheetAction(sheet,"\uD83D\uDDD1  Delete",dark?0xFF3A2222:0xFFFBE3E0,cExpense,
+            new Runnable(){ public void run(){ dismiss.run(); confirmDeleteTx(t); }});
+        addSheetAction(sheet,"Cancel",Color.TRANSPARENT,cMuted,dismiss);
+        dialog.setContentView(sheet);
+        Window w=dialog.getWindow();
+        if(w!=null){
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setGravity(Gravity.BOTTOM);
+            w.setDimAmount(0.45f);
+            w.setWindowAnimations(R.style.SheetAnimation);
+        }
+        dialog.show();
+    }
+    void addSheetAction(LinearLayout sheet,String label,int bg,int fg,final Runnable action){
+        Button b=btn(label,bg,fg);
+        b.setTextSize(16); b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setPadding(dp(16),dp(15),dp(16),dp(15));
+        b.setBackground(rippleBg(bg,18));
+        b.setLayoutParams(lpM(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,0,0,0,10));
+        b.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            action.run(); }});
+        sheet.addView(b);
     }
     void confirmDeleteTx(final Tx t){
-        builder().setTitle("Delete entry?").setMessage("This entry will be removed permanently.")
+        String nm=t.note!=null&&t.note.length()>0?t.note:t.type;
+        builder().setTitle("Delete entry?")
+            .setMessage("\u2018"+nm+"\u2019 \u00b7 "+money(txCurrency(t),t.amount)
+                +"\n\nThis entry will be removed permanently.")
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Delete",new DialogInterface.OnClickListener(){ public void onClick(DialogInterface d,int w){ deleteReceiptFile(t.receipt); txs.remove(t); save(); show(screen); toast("Deleted");} })
             .show();
     }
 
+
+
+    // ---------- v2.9 account / category detail screens ----------
+    void openAccountDetail(Account acc){
+        if(acc==null) return;
+        pushFrame();
+        detailAccountId=acc.id; detailAccountTxLimit=60; accountCatDonut=false;
+        navDirection=1;
+        show("AccountDetail");
+    }
+    void openCategoryDetail(Category cat){
+        if(cat==null) return;
+        pushFrame();
+        detailCategoryId=cat.id; detailCategoryTxLimit=60;
+        navDirection=1;
+        show("CategoryDetail");
+    }
+    LinearLayout detailHeader(String title){
+        LinearLayout h=hRow(); h.setPadding(0,dp(4),0,dp(14));
+        Button back=btn("\u2190",Color.TRANSPARENT,cText);
+        back.setTextSize(24); back.setPadding(dp(4),dp(2),dp(14),dp(2));
+        back.setContentDescription("Back");
+        back.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            handleBack(); }});
+        h.addView(back);
+        TextView t=tv(title,26,true,cText); t.setMaxLines(1);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        h.addView(t,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        return h;
+    }
+    // Day-grouped transaction list with show-more paging (tap/swipe rows).
+    void addGroupedTxList(LinearLayout parent,ArrayList<Tx> list,int limit,
+                          final Runnable showMore){
+        if(list.isEmpty()){
+            LinearLayout c=card();
+            c.addView(tv("No transactions yet.",14,false,cMuted));
+            parent.addView(c); return;
+        }
+        String lastDate=null; LinearLayout dayCard=null; int shown=0;
+        for(Tx t:list){
+            if(shown>=limit) break;
+            if(!t.date.equals(lastDate)){
+                lastDate=t.date; dayCard=card();
+                dayCard.addView(tv(prettyDate(t.date),14,true,cAccent));
+                parent.addView(dayCard);
+            }
+            dayCard.addView(txRow(t)); shown++;
+        }
+        if(list.size()>shown){
+            Button more=btn("Show more ("+(list.size()-shown)+" remaining)",cPeach,cBrown);
+            more.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                showMore.run(); }});
+            parent.addView(more); addSpacer(parent,8);
+        }
+    }
+    void showAccountDetail(){
+        final Account acc=accountByIdExact(detailAccountId);
+        if(acc==null){ show("Accounts"); return; }
+        content.addView(detailHeader(profileName));
+        int idx=Math.max(0,accounts.indexOf(acc));
+        int[] cardCols={0xFF63E6BE,0xFFD0BFFF,0xFFFFD8A8,0xFFA5D8FF,0xFFFFC9C9,0xFFB2F2BB};
+        int[] inkCols={0xFF06402E,0xFF2B1A5E,0xFF5C3310,0xFF0B3556,0xFF5E1A1A,0xFF14532D};
+        int bg=dark?mixColor(cardCols[idx%cardCols.length],0xFF1D1410,0.55f)
+                   :cardCols[idx%cardCols.length];
+        int ink=dark?0xFFF7E8DC:inkCols[idx%inkCols.length];
+        // ---- balance card with month trend ----
+        LinearLayout c=new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL);
+        c.setPadding(dp(20),dp(18),dp(20),dp(16)); c.setElevation(dp(3));
+        c.setBackground(roundBg(bg,28));
+        c.setLayoutParams(lpM(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,0,0,0,14));
+        LinearLayout top=hRow();
+        LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+        mid.addView(tv(accEmoji(acc)+"  "+acc.name,24,true,ink));
+        mid.addView(tv(profileName+" \u00b7 "+acc.currency,14,false,ink));
+        top.addView(mid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        TextView balV=tv(money(acc.currency,accountBalance(acc)),26,true,ink);
+        balV.setMaxLines(1);
+        balV.setAutoSizeTextTypeUniformWithConfiguration(16,26,2,
+            android.util.TypedValue.COMPLEX_UNIT_SP);
+        top.addView(balV);
+        c.addView(top); addSpacer(c,10);
+        String mk=curMonthKey(); String[] mr=monthRangeOf(mk);
+        Calendar now=Calendar.getInstance();
+        int todayDay=now.get(Calendar.DAY_OF_MONTH);
+        int daysInMonth=now.getActualMaximum(Calendar.DAY_OF_MONTH);
+        double bal=acc.opening;
+        for(Tx x:txs) if(x.date.compareTo(mr[0])<0) bal+=txEffectOnAccount(x,acc.id);
+        double[] daily=new double[todayDay];
+        for(int d=1;d<=todayDay;d++){
+            String ds=mk+"-"+String.format(Locale.US,"%02d",d);
+            for(Tx x:txs) if(x.date.equals(ds)) bal+=txEffectOnAccount(x,acc.id);
+            daily[d-1]=bal;
+        }
+        c.addView(new TrendView(daily,daysInMonth,todayDay,ink),
+            new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(96)));
+        double inM=0,outM=0;
+        for(Tx x:txs) if(x.accountId==acc.id&&x.date.compareTo(mr[0])>=0
+                &&x.date.compareTo(mr[1])<=0){
+            if("income".equals(x.type)) inM+=x.amount;
+            else if("expense".equals(x.type)||"saving".equals(x.type)) outM+=x.amount;
+        }
+        LinearLayout io=hRow();
+        io.addView(tv("\u2197 "+money(acc.currency,inM),15,true,ink),
+            new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        TextView outV=tv("\u2198 "+money(acc.currency,outM),15,true,ink);
+        outV.setGravity(Gravity.END); io.addView(outV);
+        c.addView(io);
+        c.addView(tv(monthLabel(mk,true)+" \u00b7 balance trend",11,false,ink));
+        content.addView(c);
+        // ---- actions ----
+        LinearLayout actRow=hRow();
+        Button editB=btn("\u270E Edit",cInput,cText);
+        editB.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            showAccountDialog(acc); }});
+        Button adjB=btn("\u2696 Adjust",cInput,cText);
+        adjB.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            showAdjustBalanceDialog(acc); }});
+        Button delB=btn("\uD83D\uDDD1 Delete",dark?0xFF3A2222:0xFFFBE3E0,cExpense);
+        delB.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            showDeleteAccountDialog(acc); }});
+        Button[] actBtns={editB,adjB,delB};
+        for(int i=0;i<actBtns.length;i++){
+            actBtns[i].setTextSize(13);
+            actBtns[i].setPadding(dp(6),dp(11),dp(6),dp(11));
+            LinearLayout.LayoutParams alp=new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+            alp.setMargins(i==0?0:dp(4),0,i==2?0:dp(4),12);
+            actRow.addView(actBtns[i],alp);
+        }
+        content.addView(actRow);
+        // ---- all-time income / expense ----
+        double totIn=0,totOut=0,totSav=0;
+        for(Tx x:txs) if(x.accountId==acc.id){
+            if("income".equals(x.type)) totIn+=x.amount;
+            else if("expense".equals(x.type)) totOut+=x.amount;
+            else if("saving".equals(x.type)) totSav+=x.amount;
+        }
+        LinearLayout ioRow=hRow();
+        LinearLayout inCard=card();
+        inCard.addView(tv("\u2197 Income",15,true,cText)); addSpacer(inCard,4);
+        inCard.addView(tv(money(acc.currency,totIn),21,true,cIncome));
+        inCard.addView(tv("All time",12,false,cMuted));
+        LinearLayout.LayoutParams ilp=new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+        ilp.setMargins(0,0,dp(5),12); inCard.setLayoutParams(ilp);
+        ioRow.addView(inCard);
+        LinearLayout outCard=card();
+        outCard.addView(tv("\u2198 Expense",15,true,cText)); addSpacer(outCard,4);
+        outCard.addView(tv(money(acc.currency,totOut),21,true,cExpense));
+        outCard.addView(tv(totSav>0?"All time \u00b7 saved "+money(acc.currency,totSav)
+            :"All time",12,false,cMuted));
+        LinearLayout.LayoutParams olp=new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+        olp.setMargins(dp(5),0,0,12); outCard.setLayoutParams(olp);
+        ioRow.addView(outCard);
+        content.addView(ioRow);
+        content.addView(tv("Transfers change the balance only \u2014 they are not counted as income or expense.",
+            12,false,cMuted));
+        addSpacer(content,12);
+        // ---- categories (expenses in this account, all time) ----
+        Map<Long,Double> byCat=new HashMap<Long,Double>();
+        double catTotal=0;
+        for(Tx x:txs) if(x.accountId==acc.id&&"expense".equals(x.type)){
+            byCat.put(Long.valueOf(x.categoryId),
+                Double.valueOf((byCat.containsKey(Long.valueOf(x.categoryId))
+                    ?byCat.get(Long.valueOf(x.categoryId)).doubleValue():0)+x.amount));
+            catTotal+=x.amount;
+        }
+        ArrayList<Map.Entry<Long,Double>> catList=
+            new ArrayList<Map.Entry<Long,Double>>(byCat.entrySet());
+        Collections.sort(catList,new Comparator<Map.Entry<Long,Double>>(){
+            public int compare(Map.Entry<Long,Double> a,Map.Entry<Long,Double> b){
+                return Double.compare(b.getValue(),a.getValue()); }});
+        LinearLayout catCard=card();
+        LinearLayout ch=hRow();
+        ch.addView(tv("Categories",17,true,cText),
+            new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        Button toggle=btn(accountCatDonut?"\u25a6 Bar":"\u25d0 Donut",cPeach,cBrown);
+        toggle.setTextSize(12); toggle.setPadding(dp(12),dp(6),dp(12),dp(6));
+        toggle.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            accountCatDonut=!accountCatDonut; show(screen); }});
+        ch.addView(toggle);
+        catCard.addView(ch);
+        catCard.addView(tv(money(acc.currency,catTotal),26,true,cText));
+        catCard.addView(tv("Expenses by category \u00b7 all time",12,false,cMuted));
+        addSpacer(catCard,10);
+        if(catList.isEmpty()){
+            catCard.addView(tv("No expenses in this account yet.",14,false,cMuted));
+        } else {
+            ArrayList<Double> vals=new ArrayList<Double>();
+            ArrayList<Integer> cols=new ArrayList<Integer>();
+            double otherSum=0;
+            for(int i=0;i<catList.size();i++){
+                Category cc=categoryById(catList.get(i).getKey().longValue());
+                if(i<7){ vals.add(catList.get(i).getValue());
+                    cols.add(Integer.valueOf(catColor(cc))); }
+                else otherSum+=catList.get(i).getValue().doubleValue();
+            }
+            if(otherSum>0){ vals.add(Double.valueOf(otherSum));
+                cols.add(Integer.valueOf(0xFFADB5BD)); }
+            if(accountCatDonut){
+                LinearLayout dr=hRow(); dr.setGravity(Gravity.CENTER);
+                dr.addView(new DonutView(vals,cols),
+                    new LinearLayout.LayoutParams(dp(150),dp(150)));
+                catCard.addView(dr);
+            } else {
+                catCard.addView(new SegmentedBarView(vals,cols),
+                    new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(56)));
+            }
+            addSpacer(catCard,10);
+            for(Map.Entry<Long,Double> e:catList){
+                final Category cc=categoryById(e.getKey().longValue());
+                LinearLayout r=hRow(); r.setPadding(dp(6),dp(8),dp(6),dp(8));
+                makeTappable(r,Color.TRANSPARENT,12);
+                r.addView(tv("\u25cf",12,false,catColor(cc)));
+                r.addView(tv("  "+catEmoji(cc)+" "+(cc==null?"Other":cc.name),14,false,cText),
+                    new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+                r.addView(tv(money(acc.currency,e.getValue().doubleValue()),14,true,cText));
+                TextView pct=tv("  "+String.format(Locale.US,"%.0f%%",
+                    Logic.percentShare(e.getValue().doubleValue(),catTotal)),13,true,cMuted);
+                pct.setLayoutParams(lpM(dp(52),ViewGroup.LayoutParams.WRAP_CONTENT,0,0,0,0));
+                pct.setGravity(Gravity.END);
+                r.addView(pct);
+                if(cc!=null) r.setOnClickListener(new View.OnClickListener(){
+                    public void onClick(View v){ openCategoryDetail(cc); }});
+                catCard.addView(r);
+            }
+        }
+        content.addView(catCard);
+        // ---- all transactions ----
+        content.addView(sectionTitle("All transactions"));
+        ArrayList<Tx> mine=new ArrayList<Tx>();
+        for(Tx x:sortedTxs())
+            if(x.accountId==acc.id||x.fromAccountId==acc.id||x.toAccountId==acc.id)
+                mine.add(x);
+        addGroupedTxList(content,mine,detailAccountTxLimit,new Runnable(){
+            public void run(){ detailAccountTxLimit+=100; show(screen); }});
+    }
+    void showCategoryDetail(){
+        final Category cat=categoryById(detailCategoryId);
+        if(cat==null){ show("Reports"); return; }
+        content.addView(detailHeader(cat.name));
+        // aggregates per currency
+        String curMk=curMonthKey(), lastMk=monthKeyAdd(curMk,-1);
+        Map<String,double[]> agg=new LinkedHashMap<String,double[]>();
+        int count=0; String firstDate=null,lastDate=null;
+        ArrayList<Tx> mine=new ArrayList<Tx>();
+        for(Tx x:sortedTxs()) if(x.categoryId==cat.id){
+            mine.add(x); count++;
+            if(firstDate==null||x.date.compareTo(firstDate)<0) firstDate=x.date;
+            if(lastDate==null||x.date.compareTo(lastDate)>0) lastDate=x.date;
+            String cur=txCurrency(x);
+            double[] a=agg.get(cur);
+            if(a==null){ a=new double[3]; agg.put(cur,a); }
+            a[0]+=x.amount;
+            if(x.date.startsWith(curMk)) a[1]+=x.amount;
+            if(x.date.startsWith(lastMk)) a[2]+=x.amount;
+        }
+        String verb="income".equals(cat.type)?"earned"
+            :("saving".equals(cat.type)?"saved"
+            :("transfer".equals(cat.type)?"moved":"spent"));
+        LinearLayout head=card();
+        LinearLayout hr=hRow();
+        hr.addView(categoryAvatar(cat));
+        LinearLayout hmid=new LinearLayout(this); hmid.setOrientation(LinearLayout.VERTICAL);
+        hmid.addView(tv(catEmoji(cat)+" "+cat.name,20,true,cText));
+        hmid.addView(tv(cat.type.substring(0,1).toUpperCase(Locale.US)
+            +cat.type.substring(1)+" category \u00b7 "+count+" entries",13,false,cMuted));
+        if(firstDate!=null)
+            hmid.addView(tv(shortDate(firstDate)+" \u2013 "+shortDate(lastDate),12,false,cMuted));
+        hr.addView(hmid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        head.addView(hr); addSpacer(head,12);
+        if(agg.isEmpty()){
+            head.addView(tv("No entries in this category yet.",14,false,cMuted));
+        }
+        // primary currency first
+        ArrayList<String> curs=new ArrayList<String>(agg.keySet());
+        Collections.sort(curs,new Comparator<String>(){
+            public int compare(String a,String b){
+                if(a.equals(primaryCurrency)) return -1;
+                if(b.equals(primaryCurrency)) return 1;
+                return a.compareTo(b); }});
+        for(String cur:curs){
+            double[] a=agg.get(cur);
+            head.addView(tv("Total "+verb+" until now",13,true,cMuted));
+            head.addView(tv(money(cur,a[0]),30,true,cText));
+            addSpacer(head,8);
+            LinearLayout mr=hRow();
+            LinearLayout thisCard=new LinearLayout(this);
+            thisCard.setOrientation(LinearLayout.VERTICAL);
+            thisCard.setPadding(dp(14),dp(12),dp(14),dp(12));
+            thisCard.setBackground(roundBg(cInput,18));
+            thisCard.addView(tv("This month",13,true,cMuted));
+            thisCard.addView(tv(money(cur,a[1]),19,true,cText));
+            Double pc=Logic.percentChange(a[1],a[2]);
+            thisCard.addView(tv(pc==null?"vs last month \u2014"
+                :pctText(pc)+" vs last month",12,true,
+                pc!=null&&pc.doubleValue()>0&&"expense".equals(cat.type)?cExpense:cIncome));
+            LinearLayout.LayoutParams mlp=new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+            mlp.setMargins(0,0,dp(5),0); thisCard.setLayoutParams(mlp);
+            mr.addView(thisCard);
+            LinearLayout lastCard=new LinearLayout(this);
+            lastCard.setOrientation(LinearLayout.VERTICAL);
+            lastCard.setPadding(dp(14),dp(12),dp(14),dp(12));
+            lastCard.setBackground(roundBg(cInput,18));
+            lastCard.addView(tv("Last month",13,true,cMuted));
+            lastCard.addView(tv(money(cur,a[2]),19,true,cText));
+            lastCard.addView(tv(monthLabel(lastMk,true),12,false,cMuted));
+            LinearLayout.LayoutParams llp=new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+            llp.setMargins(dp(5),0,0,0); lastCard.setLayoutParams(llp);
+            mr.addView(lastCard);
+            head.addView(mr); addSpacer(head,8);
+            head.addView(tv("Average per entry: "
+                +money(cur,Logic.averagePerEntry(a[0],count)),13,false,cMuted));
+            addSpacer(head,10);
+        }
+        LinearLayout actRow=hRow();
+        Button editB=btn("\u270E Edit category",cInput,cText);
+        editB.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            showCategoryDialog(cat); }});
+        Button delB=btn("\uD83D\uDDD1 Delete",dark?0xFF3A2222:0xFFFBE3E0,cExpense);
+        delB.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            showDeleteCategoryDialog(cat); }});
+        editB.setTextSize(13); delB.setTextSize(13);
+        editB.setPadding(dp(6),dp(11),dp(6),dp(11));
+        delB.setPadding(dp(6),dp(11),dp(6),dp(11));
+        LinearLayout.LayoutParams e1=new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+        e1.setMargins(0,0,dp(4),0); actRow.addView(editB,e1);
+        LinearLayout.LayoutParams e2=new LinearLayout.LayoutParams(0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+        e2.setMargins(dp(4),0,0,0); actRow.addView(delB,e2);
+        head.addView(actRow);
+        content.addView(head);
+        content.addView(sectionTitle("All transactions"));
+        addGroupedTxList(content,mine,detailCategoryTxLimit,new Runnable(){
+            public void run(){ detailCategoryTxLimit+=100; show(screen); }});
+    }
 
     void showAccounts(){
         content.addView(screenHeader("Accounts"));
@@ -1818,16 +2554,7 @@ public class MainActivity extends Activity {
             outV.setGravity(Gravity.END); io.addView(outV);
             c.addView(io);
             c.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
-                builder().setTitle(acc.name+" ("+acc.currency+")")
-                    .setItems(new String[]{"Adjust balance","Edit account & opening balance","View transactions","Add entry to this account","Delete account"},
-                    new DialogInterface.OnClickListener(){ public void onClick(DialogInterface d,int w){
-                        if(w==0) showAdjustBalanceDialog(acc);
-                        else if(w==1) showAccountDialog(acc);
-                        else if(w==2){ searchText=acc.name; screen="Search"; show(screen); }
-                        else if(w==3) showTxDialog(null,prefDefaultEntryType,0);
-                        else showDeleteAccountDialog(acc);
-                    }}).show();
-            }});
+                openAccountDetail(acc); }});
             content.addView(c);
         }
         Button add=btn("+ Add account",cAccent,cOnAccent);
@@ -1838,6 +2565,7 @@ public class MainActivity extends Activity {
     void showSearch(){
         content.addView(screenHeader("Search"));
         final EditText search=input("Search category, note, account, person or place",searchText,InputType.TYPE_CLASS_TEXT);
+        try{ search.setSelection(searchText.length()); }catch(Exception ignored){}
         content.addView(search);
         LinearLayout chips=hRow();
         final String[] chipLabels={"All","Income","Expense","Saving","Transfers"};
@@ -1872,7 +2600,7 @@ public class MainActivity extends Activity {
                 list.addView(more); addSpacer(list,8);
             }
             if(shown==0){ LinearLayout c=card(); c.addView(tv("No entries match. Tap + to add one.",14,false,cMuted)); list.addView(c); }
-            list.addView(tv("Tap an entry to edit \u00b7 long-press to delete",12,false,cMuted));
+            list.addView(tv("Tap an entry for actions \u00b7 swipe left to edit \u00b7 swipe right to delete",12,false,cMuted));
         }};
         for(int i=0;i<chipLabels.length;i++){
             final String lab=chipLabels[i];
@@ -2369,13 +3097,20 @@ public class MainActivity extends Activity {
         showTxDialog(existing,presetType,presetGoalId,null);
     }
     void showTxDialog(final Tx existing,String presetType,long presetGoalId,final Template tpl){
+        showTxDialog(existing,presetType,presetGoalId,tpl,0,0);
+    }
+    void showTxDialog(final Tx existing,String presetType,long presetGoalId,final Template tpl,
+                      long presetAccountId,long presetCategoryId){
         final String[] type={existing!=null?existing.type:(tpl!=null?tpl.type:presetType)};
         final String[] date={existing!=null?existing.date:today()};
         final String[] time={existing!=null?(existing.time==null?"":existing.time):nowTime()};
         final long[] selAccId={existing!=null?existing.accountId
-            :(tpl!=null?tpl.accountId:(accounts.isEmpty()?0:accounts.get(0).id))};
-        final long[] selCatId={existing!=null?existing.categoryId:(tpl!=null?tpl.categoryId:0)};
-        final long[] fromId={existing!=null?existing.fromAccountId:(tpl!=null?tpl.accountId:0)};
+            :(tpl!=null?tpl.accountId:(presetAccountId!=0?presetAccountId
+            :(accounts.isEmpty()?0:accounts.get(0).id)))};
+        final long[] selCatId={existing!=null?existing.categoryId
+            :(tpl!=null?tpl.categoryId:presetCategoryId)};
+        final long[] fromId={existing!=null?existing.fromAccountId
+            :(tpl!=null?tpl.accountId:presetAccountId)};
         final long[] toId={existing!=null?existing.toAccountId:0};
         final long[] goalSelId={existing!=null?existing.goalId:(tpl!=null?tpl.goalId:presetGoalId)};
         final String origReceipt=existing!=null&&existing.receipt!=null?existing.receipt:"";
@@ -2905,7 +3640,8 @@ public class MainActivity extends Activity {
                 w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
                 View decor=w.getDecorView();
                 decor.setAlpha(0f); decor.setTranslationY(dp(140));
-                decor.animate().alpha(1f).translationY(0f).setDuration(300)
+                w.setWindowAnimations(0);
+                decor.animate().alpha(1f).translationY(0f).setDuration(380)
                     .setInterpolator(new DecelerateInterpolator()).start();
             }
         }catch(Exception ignored){}
@@ -3319,6 +4055,7 @@ public class MainActivity extends Activity {
         // month chips
         HorizontalScrollView hsv=new HorizontalScrollView(this);
         hsv.setHorizontalScrollBarEnabled(false);
+        rememberHScroll(hsv,"Reports:months");
         LinearLayout chipRow=hRow();
         for(int i=0;i<8;i++){
             final String k=monthKeyAdd(curMonthKey(),-i);
@@ -3448,6 +4185,10 @@ public class MainActivity extends Activity {
             sharePill.setPadding(dp(8),dp(3),dp(8),dp(3)); sharePill.setGravity(Gravity.END);
             right.addView(sharePill);
             r.addView(right); tc.addView(r);
+            makeTappable(tc,cCard,24);
+            final Category repTopCat=categoryByName(top.getKey());
+            tc.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                openCategoryDetail(repTopCat); }});
             content.addView(tc);
         }
         if(largest!=null){
@@ -3461,6 +4202,10 @@ public class MainActivity extends Activity {
             r.addView(mid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
             r.addView(tv(money(cur,largest.amount),16,true,cExpense));
             lcCard.addView(r);
+            makeTappable(lcCard,cCard,24);
+            final Tx largestTx=largest;
+            lcCard.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                showTxActionSheet(largestTx); }});
             content.addView(lcCard);
         }
 
@@ -3486,6 +4231,11 @@ public class MainActivity extends Activity {
                 r.addView(tv("\u25cf",12,false,colorForCatName(e.getKey())));
                 double share=outM>0?e.getValue().doubleValue()/outM*100:0;
                 r.addView(tv("  "+catEmoji(categoryByName(e.getKey()))+" "+e.getKey()+"  "+String.format(Locale.US,"%.0f%%",share),13,false,cText));
+                r.setPadding(dp(6),dp(6),dp(6),dp(6));
+                makeTappable(r,Color.TRANSPARENT,10);
+                final Category legendCat=categoryByName(e.getKey());
+                r.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                    openCategoryDetail(legendCat); }});
                 legend.addView(r); addSpacer(legend,4);
             }
             donutRow.addView(legend,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
@@ -3499,6 +4249,11 @@ public class MainActivity extends Activity {
                 r.addView(tv("\u25cf",12,false,colorForCatName(e.getKey())));
                 r.addView(tv("  "+catEmoji(categoryByName(e.getKey()))+" "+e.getKey(),14,false,cText),new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
                 r.addView(tv(money(cur,e.getValue().doubleValue()),14,true,cText));
+                r.setPadding(dp(6),dp(8),dp(6),dp(4));
+                makeTappable(r,Color.TRANSPARENT,12);
+                final Category rankedCat=categoryByName(e.getKey());
+                r.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                    openCategoryDetail(rankedCat); }});
                 br.addView(r); br.addView(progress(max>0?e.getValue().doubleValue()/max:0,colorForCatName(e.getKey())));
             }
         }
@@ -3536,6 +4291,11 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
             double d=e.getValue().doubleValue();
             r.addView(tv((d>0?"\u2197 +":"\u2198 \u2212")+money(cur,Math.abs(d)),14,true,d>0?cExpense:cIncome));
+            r.setPadding(dp(6),dp(6),dp(6),dp(6));
+            makeTappable(r,Color.TRANSPARENT,12);
+            final Category mvCat=categoryByName(e.getKey());
+            r.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                openCategoryDetail(mvCat); }});
             mv.addView(r); addSpacer(mv,6); shownMv++;
         }
         if(shownMv==0) mv.addView(tv("No big changes vs last month.",13,false,cMuted));
@@ -3692,11 +4452,9 @@ public class MainActivity extends Activity {
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
             w.setGravity(Gravity.BOTTOM);
             w.setDimAmount(0.45f);
+            w.setWindowAnimations(R.style.SheetAnimation);
         }
         dialog.show();
-        sheet.setTranslationY(dp(80)); sheet.setAlpha(0f);
-        sheet.animate().translationY(0f).alpha(1f).setDuration(260)
-            .setInterpolator(new DecelerateInterpolator()).start();
     }
     void showCustomizeDialog(){
         LinearLayout form=new LinearLayout(this); form.setOrientation(LinearLayout.VERTICAL);
@@ -3759,6 +4517,8 @@ public class MainActivity extends Activity {
     }
 
     void openSettings(String section){
+        navStack.clear();
+        navDirection=section!=null?1:0;
         settingsSection=section;
         screen="Settings";
         show(screen);
@@ -3769,8 +4529,9 @@ public class MainActivity extends Activity {
         back.setTextSize(24); back.setPadding(dp(4),dp(2),dp(14),dp(2));
         back.setContentDescription(toHub?"Back to Settings":"Back");
         back.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            navDirection=-1;
             if(toHub){ settingsSection=null; show("Settings"); }
-            else { settingsSection=null; show("Home"); }
+            else { settingsSection=null; navStack.clear(); show("Home"); }
         }});
         h.addView(back);
         h.addView(tv(title,26,true,cText),
@@ -3851,7 +4612,7 @@ public class MainActivity extends Activity {
         r.addView(mid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
         r.addView(tv("\u203a",22,true,cMuted));
         r.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
-            openSettings(section); }});
+            navDirection=1; settingsSection=section; screen="Settings"; show(screen); }});
         group.addView(r);
         if(!last){
             View div=new View(this);
@@ -3913,7 +4674,7 @@ public class MainActivity extends Activity {
         hubRow(g2,"\u25a4",0xFF1098AD,"Manage","Accounts, categories, budgets, goals, templates, loans","manage",false);
         hubRow(g2,"\u21c4",0xFF1E9E57,"Data & Backup","Backup, restore, import and export","data",false);
         hubRow(g2,"\u25ce",0xFFD64545,"Privacy",hideAmounts?"Amounts are hidden":"Hide amounts","privacy",false);
-        hubRow(g2,"\u24d8",0xFF9C6644,"About","Hisaab Tracker 2.7 \u00b7 Built with Muse","about",true);
+        hubRow(g2,"\u24d8",0xFF9C6644,"About","Hisaab Tracker 2.8 \u00b7 Built with Muse","about",true);
         content.addView(g2);
     }
     void showSettingsProfile(){
@@ -4375,7 +5136,7 @@ public class MainActivity extends Activity {
         aboutHead.addView(logoView(64));
         LinearLayout aboutMid=new LinearLayout(this); aboutMid.setOrientation(LinearLayout.VERTICAL);
         aboutMid.addView(tv("Hisaab Tracker",22,true,cText));
-        aboutMid.addView(tv("Version 2.7 (build 11)",13,true,cAccent));
+        aboutMid.addView(tv("Version 2.9 (build 13)",13,true,cAccent));
         aboutMid.addView(tv("Built 12 December 2026",13,false,cMuted));
         aboutHead.addView(aboutMid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
         about.addView(aboutHead); addSpacer(about,10);
@@ -4644,7 +5405,7 @@ public class MainActivity extends Activity {
         JSONObject root = new JSONObject();
         root.put("format", "hisaab-tracker-backup");
         root.put("formatVersion", 4);
-        root.put("appVersion", "2.7");
+        root.put("appVersion", "2.8");
         root.put("createdAt", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(new Date()));
         root.put("data", buildDataJson());
         File pf = photoFile();

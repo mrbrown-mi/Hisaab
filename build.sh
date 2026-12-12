@@ -14,7 +14,7 @@ ANDROID_JAR="$SDK/platforms/android-34/android.jar"
 rm -rf build && mkdir -p build/gen build/classes build/dex
 "$BT/aapt2" compile --dir res -o build/compiled.zip
 "$BT/aapt2" link -o build/unsigned.apk -I "$ANDROID_JAR" --manifest AndroidManifest.xml --java build/gen \
-  --min-sdk-version 26 --target-sdk-version 34 --version-code 11 --version-name 2.7 build/compiled.zip
+  --min-sdk-version 26 --target-sdk-version 34 --version-code 13 --version-name 2.9 build/compiled.zip
 find src build/gen -name '*.java' > build/sources.txt
 javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -d build/classes @build/sources.txt
 "$BT/d8" --lib "$ANDROID_JAR" --min-api 26 --output build/dex $(find build/classes -name '*.class')

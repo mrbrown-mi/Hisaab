@@ -141,6 +141,24 @@ Paisa acknowledgements). All preferences persist in the data JSON
 "settings" object, are included in backup/restore, and default to the
 previous behaviour for old backups. Tests: 129 JVM checks.
 
+v2.8 (versionCode 12, built 12 December 2026): scroll/state memory. Every
+screen (Home/Accounts/Reports/Search tabs, Settings hub and each Settings
+sub-screen, Templates/Loans/Budgets/Goals) remembers its scroll position;
+going back from a Settings sub-screen (e.g. About) returns to the exact row
+you tapped, tab switches and dialog save/delete refreshes keep your place,
+entrance animations no longer replay on return, and tab/section/month/
+search state plus scroll positions survive theme-change recreation and
+process death via savedInstanceState. Horizontal chip rows (Reports months,
+Home templates) remember their position too.
+
+v2.9 (versionCode 13, built 12 December 2026): transaction action sheet on
+tap (Edit / Duplicate / View receipt / Delete), swipe-left-to-edit and
+swipe-right-to-delete on transaction rows, smoother ~340-380ms transitions
+with predictive-back preview on Android 13+, account detail screen (balance
+trend, all-time income/expense, category breakdown bar/donut, all
+transactions) and category detail screen (total until now, this/last month,
+all transactions). Detail screens stack with scroll memory preserved.
+
 ## Acknowledgements
 
 Inspired by the Paisa expense tracker's user experience. Hisaab Tracker is an
