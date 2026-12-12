@@ -1,3 +1,75 @@
+# Hisaab Tracker
+
+A simple, fully offline Android app to track daily **income, expenses and
+savings** — made for people who earn in one currency and think in another.
+Supports **SAR and BDT**, with a switchable main currency.
+
+<!-- Screenshots go here: Home, Add Entry, Reports.
+     Use sample/demo data only — never real balances, names or photos. -->
+
+## Download
+
+**[⬇ Download the latest APK (v2.9)](https://github.com/mrbrown-mi/Hisaab/releases/tag/v2.9)**
+
+1. Download `HisaabTracker.apk` from the release page.
+2. Open it on your Android phone and allow "Install unknown apps" for your
+   browser/file manager when Android asks.
+3. Tap **Install**, then open Hisaab Tracker and tap **Start fresh**
+   (or **Restore backup** if you already have a Hisaab backup file).
+
+No account, no sign-up, no internet needed.
+
+## Features
+
+- **In / Out / Kept** at a glance, with month-by-month comparison
+- Quick entry: name, date & time, amount with built-in calculator,
+  account and category chips, optional **receipt photo**
+- Accounts with opening balances, transfers and balance adjustments
+- Weekly/monthly **budgets** and savings **goals** with per-month guidance
+- **Loans** tracking (lent/borrowed with repayments), entry templates,
+  People & Places tagging
+- Week/month/year reports, category breakdowns and spending insights
+- **Import from Paisa** (CSV) with duplicate detection
+- Full **backup & restore** to a single file, plus CSV export
+- Time-of-day greeting with a daily money quote, light/dark themes,
+  changeable emoji icons for accounts and categories
+- Swipe transactions to edit/delete, account and category detail screens,
+  organized Settings, and scroll-position memory throughout
+
+## Privacy
+
+Hisaab Tracker works **100% offline** — it has no INTERNET permission and
+collects nothing. All data stays in private storage on your phone.
+Uninstalling the app deletes its data, so export a backup from
+**Settings → Backup & restore** before uninstalling or changing phones.
+
+## Build from source
+
+Requires JDK 17 and Android SDK platform 34 + build-tools 34.0.0.
+Point `build.sh` at your JDK/SDK, then run:
+
+    ./build.sh
+
+The signing keystore is generated on first build under `private/` — back it
+up, because future updates must be signed with the same key to install over
+an existing copy.
+
+## Acknowledgements
+
+Inspired by the Paisa expense tracker's user experience. Hisaab Tracker is
+an independent app with original code and design, and is not affiliated
+with or endorsed by Paisa or its developer.
+
+## Built with Muse
+
+Hisaab Tracker was designed and built with **Muse**, Mohammad's personal AI
+agent — from the first expense-tracker idea through the SAR + BDT design,
+Paisa CSV import, receipt attachments, and this release.
+
+---
+
+## Developer notes & changelog
+
 # Hisaab Tracker (Android, standalone, formerly Daily Expense Tracker)
 
 Original, fully offline Android app (no INTERNET permission) for daily
@@ -158,15 +230,3 @@ with predictive-back preview on Android 13+, account detail screen (balance
 trend, all-time income/expense, category breakdown bar/donut, all
 transactions) and category detail screen (total until now, this/last month,
 all transactions). Detail screens stack with scroll memory preserved.
-
-## Acknowledgements
-
-Inspired by the Paisa expense tracker's user experience. Hisaab Tracker is an
-independent app with original code and design, and is not affiliated with or
-endorsed by Paisa or its developer.
-
-## Built with Muse
-
-Hisaab Tracker was designed and built with **Muse**, Mohammad's personal AI
-agent — from the first expense-tracker idea through the SAR + BDT design,
-Paisa CSV import, receipt attachments, and this release.
