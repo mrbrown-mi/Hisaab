@@ -121,6 +121,28 @@ public class MainActivity extends Activity {
     ReceiptPick pendingReceiptPick = null;
 
     String screen = "Home";
+    String settingsSection = null; // null = Settings hub, else sub-screen key
+    // v2.7 preferences (defaults = pre-v2.7 behaviour)
+    boolean prefQuote = true;
+    boolean prefDecimals = true;
+    String prefDateFormat = "dmy";
+    boolean prefSuggestions = true;
+    boolean prefAutofillCatAcc = true;
+    String prefDefaultEntryType = "expense";
+    boolean prefKeypadDefault = true;
+    String prefNavOrder = "Accounts,Reports,Search";
+    boolean prefNavLabels = true;
+    final java.util.HashMap<String,Boolean> prefHomeCards = new java.util.HashMap<String,Boolean>();
+    boolean prefScHide = true, prefScBackup = true, prefScExport = true,
+            prefScCustomize = true, prefScSettings = true;
+    String prefIconShape = "rounded";
+    String prefIconSize = "medium";
+    boolean prefRowTime = true, prefRowAccount = true, prefRowCategory = true,
+            prefRowPersonPlace = true, prefRowDescription = true, prefRowCompact = false;
+    boolean homeCard(String key){
+        Boolean b = prefHomeCards.get(key);
+        return b == null || b.booleanValue();
+    }
     boolean splashShown = false;
     android.os.Handler splashHandler = null;
     Runnable splashRunnable = null;
@@ -148,6 +170,7 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle out){
         super.onSaveInstanceState(out);
         out.putString("screen",screen);
+        out.putString("settingsSection",settingsSection);
         out.putString("homeMonth",homeMonth);
         out.putString("reportMonth",reportMonth);
     }
@@ -155,6 +178,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         if(b!=null){
             String sc=b.getString("screen"); if(sc!=null) screen=sc;
+            settingsSection=b.getString("settingsSection");
             homeMonth=b.getString("homeMonth"); reportMonth=b.getString("reportMonth");
         }
         load();
@@ -171,6 +195,10 @@ public class MainActivity extends Activity {
             if (splashRunnable != null) splashRunnable.run();
             return;
         }
+        if ("Settings".equals(screen) && settingsSection != null) {
+            settingsSection = null; show("Settings"); return;
+        }
+        if (!"Home".equals(screen)) { settingsSection = null; show("Home"); return; }
         super.onBackPressed();
     }
     protected void onDestroy() {
@@ -213,12 +241,16 @@ public class MainActivity extends Activity {
     String today() { return fmtDate(new Date()); }
     String fmtDate(Date d) { return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(d); }
     String prettyDate(String s) {
+        String base = Logic.formatDatePref(s, prefDateFormat, true);
+        if (s.equals(today())) return "Today \u00b7 " + base;
+        return base;
+    }
+    String shortDate(String s) {
         try { Date d = new SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(s);
-            if (s.equals(today())) return "Today · " + new SimpleDateFormat("EEE, d MMM yyyy", Locale.US).format(d);
-            return new SimpleDateFormat("EEE, d MMM yyyy", Locale.US).format(d);
+            return new SimpleDateFormat(Logic.shortDatePattern(prefDateFormat), Locale.US).format(d);
         } catch (Exception e) { return s; }
     }
-    String money(String cur, double v) { if (hideAmounts) return "\u2022\u2022\u2022\u2022"; return symbol(cur) + " " + String.format(Locale.US, "%,.2f", v); }
+    String money(String cur, double v) { if (hideAmounts) return "\u2022\u2022\u2022\u2022"; return symbol(cur) + " " + Logic.formatAmount(v, prefDecimals); }
     String moneyWhole(String cur, double v) { if (hideAmounts) return "\u2022\u2022\u2022\u2022"; return symbol(cur) + " " + String.format(Locale.US, "%,.0f", v); }
     String symbol(String cur) { return "BDT".equals(cur) ? "৳" : "SAR"; }
     void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
@@ -258,6 +290,7 @@ public class MainActivity extends Activity {
         String themePref = "system"; boolean hideAmounts = false; String primaryCurrency = "SAR";
         String accentPref = "peach"; long lastBackupAt = 0;
         boolean welcomeDone = true; int lastQuoteIdx = -1;
+        JSONObject settings = null;
         final HashMap<String,byte[]> receipts = new HashMap<String,byte[]>();
     }
     Snapshot parseSnapshot(JSONObject o) throws Exception {
@@ -271,6 +304,7 @@ public class MainActivity extends Activity {
         sn.lastBackupAt = o.optLong("lastBackupAt", 0);
         sn.welcomeDone = o.optBoolean("welcomeDone", true);
         sn.lastQuoteIdx = o.optInt("lastQuoteIdx", -1);
+        sn.settings = o.optJSONObject("settings");
         if (sn.profileName.trim().length() == 0) sn.profileName = "Mohammad";
         JSONArray a = o.optJSONArray("accounts");
         if (a != null) for (int i=0;i<a.length();i++){ JSONObject x=a.getJSONObject(i); Account ac=new Account(); ac.id=x.getLong("id"); ac.name=x.getString("name"); ac.currency=x.getString("currency"); ac.opening=x.optDouble("opening",0); ac.emoji=x.optString("emoji",""); if(ac.emoji.trim().length()==0) ac.emoji=Logic.defaultAccountEmoji(ac.name,ac.currency); sn.accounts.add(ac); }
@@ -312,6 +346,83 @@ public class MainActivity extends Activity {
         rate = sn.rate; nextId = sn.nextId; profileName = sn.profileName;
         themePref = sn.themePref; hideAmounts = sn.hideAmounts;
         primaryCurrency = "BDT".equals(sn.primaryCurrency) ? "BDT" : "SAR";
+        applySettingsJson(sn.settings);
+    }
+    void applySettingsJson(JSONObject st) {
+        // defaults first (old backups / first run = current behaviour)
+        prefQuote = true; prefDecimals = true; prefDateFormat = "dmy";
+        prefSuggestions = true; prefAutofillCatAcc = true;
+        prefDefaultEntryType = "expense"; prefKeypadDefault = true;
+        prefNavOrder = "Accounts,Reports,Search"; prefNavLabels = true;
+        prefHomeCards.clear();
+        prefScHide = prefScBackup = prefScExport = prefScCustomize = prefScSettings = true;
+        prefIconShape = "rounded"; prefIconSize = "medium";
+        prefRowTime = prefRowAccount = prefRowCategory = true;
+        prefRowPersonPlace = prefRowDescription = true; prefRowCompact = false;
+        if (st == null) return;
+        prefQuote = st.optBoolean("quote", true);
+        prefDecimals = st.optBoolean("decimals", true);
+        prefDateFormat = Logic.choiceOr(st.optString("dateFormat", "dmy"), "dmy", "dmy", "mdy", "slash");
+        prefSuggestions = st.optBoolean("suggestions", true);
+        prefAutofillCatAcc = st.optBoolean("autofillCatAcc", true);
+        prefDefaultEntryType = Logic.choiceOr(st.optString("defaultEntryType", "expense"),
+            "expense", "expense", "income");
+        prefKeypadDefault = st.optBoolean("keypadDefault", true);
+        prefNavOrder = Logic.navOrderCsv(Logic.normalizeNavOrder(
+            st.optString("navOrder", "Accounts,Reports,Search")));
+        prefNavLabels = st.optBoolean("navLabels", true);
+        JSONObject hc = st.optJSONObject("homeCards");
+        if (hc != null) for (String k : Logic.HOME_CARDS)
+            if (hc.has(k)) prefHomeCards.put(k, Boolean.valueOf(hc.optBoolean(k, true)));
+        JSONObject sc = st.optJSONObject("shortcuts");
+        if (sc != null) {
+            prefScHide = sc.optBoolean("hide", true);
+            prefScBackup = sc.optBoolean("backup", true);
+            prefScExport = sc.optBoolean("export", true);
+            prefScCustomize = sc.optBoolean("customize", true);
+            prefScSettings = sc.optBoolean("settings", true);
+        }
+        prefIconShape = Logic.choiceOr(st.optString("iconShape", "rounded"),
+            "rounded", "rounded", "square", "circle");
+        prefIconSize = Logic.choiceOr(st.optString("iconSize", "medium"),
+            "medium", "small", "medium", "large");
+        JSONObject row = st.optJSONObject("rowLayout");
+        if (row != null) {
+            prefRowTime = row.optBoolean("time", true);
+            prefRowAccount = row.optBoolean("account", true);
+            prefRowCategory = row.optBoolean("category", true);
+            prefRowPersonPlace = row.optBoolean("personPlace", true);
+            prefRowDescription = row.optBoolean("description", true);
+            prefRowCompact = row.optBoolean("compact", false);
+        }
+    }
+    JSONObject buildSettingsJson() throws Exception {
+        JSONObject st = new JSONObject();
+        st.put("quote", prefQuote);
+        st.put("decimals", prefDecimals);
+        st.put("dateFormat", prefDateFormat);
+        st.put("suggestions", prefSuggestions);
+        st.put("autofillCatAcc", prefAutofillCatAcc);
+        st.put("defaultEntryType", prefDefaultEntryType);
+        st.put("keypadDefault", prefKeypadDefault);
+        st.put("navOrder", prefNavOrder);
+        st.put("navLabels", prefNavLabels);
+        JSONObject hc = new JSONObject();
+        for (String k : Logic.HOME_CARDS) hc.put(k, homeCard(k));
+        st.put("homeCards", hc);
+        JSONObject sc = new JSONObject();
+        sc.put("hide", prefScHide); sc.put("backup", prefScBackup);
+        sc.put("export", prefScExport); sc.put("customize", prefScCustomize);
+        sc.put("settings", prefScSettings);
+        st.put("shortcuts", sc);
+        st.put("iconShape", prefIconShape);
+        st.put("iconSize", prefIconSize);
+        JSONObject row = new JSONObject();
+        row.put("time", prefRowTime); row.put("account", prefRowAccount);
+        row.put("category", prefRowCategory); row.put("personPlace", prefRowPersonPlace);
+        row.put("description", prefRowDescription); row.put("compact", prefRowCompact);
+        st.put("rowLayout", row);
+        return st;
     }
     void seedMissing() {
         if (accounts.isEmpty()) { addAccount("Cash","SAR",0); addAccount("Bank","SAR",0); addAccount("Cash","BDT",0); addAccount("Mobile Banking","BDT",0); }
@@ -344,6 +455,7 @@ public class MainActivity extends Activity {
         o.put("themePref",themePref); o.put("hideAmounts",hideAmounts); o.put("primaryCurrency",primaryCurrency);
         o.put("accentPref",accentPref); o.put("lastBackupAt",lastBackupAt);
         o.put("welcomeDone",welcomeDone); o.put("lastQuoteIdx",lastQuoteIdx);
+        o.put("settings", buildSettingsJson());
         JSONArray a=new JSONArray(); for(Account x:accounts){JSONObject j=new JSONObject();j.put("id",x.id);j.put("name",x.name);j.put("currency",x.currency);j.put("opening",x.opening);j.put("emoji",x.emoji==null?"":x.emoji);a.put(j);} o.put("accounts",a);
         a=new JSONArray(); for(Category x:categories){JSONObject j=new JSONObject();j.put("id",x.id);j.put("name",x.name);j.put("type",x.type);j.put("emoji",x.emoji==null?"":x.emoji);a.put(j);} o.put("categories",a);
         a=new JSONArray(); for(Tx x:txs){JSONObject j=new JSONObject();j.put("id",x.id);j.put("type",x.type);j.put("amount",x.amount);j.put("categoryId",x.categoryId);j.put("accountId",x.accountId);j.put("date",x.date);j.put("note",x.note);j.put("goalId",x.goalId);j.put("fromAccountId",x.fromAccountId);j.put("toAccountId",x.toAccountId);j.put("person",x.person==null?"":x.person);j.put("place",x.place==null?"":x.place);j.put("description",x.description==null?"":x.description);j.put("time",x.time==null?"":x.time);j.put("receipt",x.receipt==null?"":x.receipt);a.put(j);} o.put("transactions",a);
@@ -500,19 +612,30 @@ public class MainActivity extends Activity {
         int b=(int)(Color.blue(color)*(1-f)+Color.blue(other)*f);
         return Color.rgb(r,g,b);
     }
+    int iconTileDp(){ return "small".equals(prefIconSize)?38:("large".equals(prefIconSize)?54:46); }
+    int iconTileRadius(int sizeDp){
+        if ("square".equals(prefIconShape)) return 4;
+        if ("circle".equals(prefIconShape)) return sizeDp/2;
+        return Math.max(8,sizeDp*14/46);
+    }
     TextView avatar(String name,int color){
-        TextView t=tv(initials(name),14,true,dark?mixColor(color,Color.WHITE,0.35f):mixColor(color,Color.BLACK,0.25f));
+        int sz=iconTileDp();
+        TextView t=tv(initials(name),"small".equals(prefIconSize)?12:("large".equals(prefIconSize)?16:14),
+            true,dark?mixColor(color,Color.WHITE,0.35f):mixColor(color,Color.BLACK,0.25f));
         t.setGravity(Gravity.CENTER);
-        t.setBackground(roundBg(dark?mixColor(color,0xFF1D1410,0.72f):mixColor(color,Color.WHITE,0.82f),14));
-        t.setLayoutParams(lpM(dp(46),dp(46),0,0,12,0)); return t;
+        t.setBackground(roundBg(dark?mixColor(color,0xFF1D1410,0.72f):mixColor(color,Color.WHITE,0.82f),iconTileRadius(sz)));
+        t.setLayoutParams(lpM(dp(sz),dp(sz),0,0,12,0)); return t;
     }
     TextView emojiTile(String emoji,String name,int color){
         boolean has=emoji!=null&&emoji.trim().length()>0;
-        TextView t=tv(has?emoji.trim():initials(name),has?22:14,!has,
+        int sz=iconTileDp();
+        int fs=has?("small".equals(prefIconSize)?18:("large".equals(prefIconSize)?26:22))
+                  :("small".equals(prefIconSize)?12:("large".equals(prefIconSize)?16:14));
+        TextView t=tv(has?emoji.trim():initials(name),fs,!has,
             dark?mixColor(color,Color.WHITE,0.35f):mixColor(color,Color.BLACK,0.25f));
         t.setGravity(Gravity.CENTER);
-        t.setBackground(roundBg(dark?mixColor(color,0xFF1D1410,0.72f):mixColor(color,Color.WHITE,0.82f),14));
-        t.setLayoutParams(lpM(dp(46),dp(46),0,0,12,0)); return t;
+        t.setBackground(roundBg(dark?mixColor(color,0xFF1D1410,0.72f):mixColor(color,Color.WHITE,0.82f),iconTileRadius(sz)));
+        t.setLayoutParams(lpM(dp(sz),dp(sz),0,0,12,0)); return t;
     }
     TextView categoryAvatar(Category c){
         if(c==null) return emojiTile("\uD83C\uDFF7\uFE0F","Other",cAccent);
@@ -971,30 +1094,37 @@ public class MainActivity extends Activity {
             if("Accounts".equals(screen)) showAccountDialog(null);
             else if("Templates".equals(screen)) showTemplateDialog(null);
             else if("Loans".equals(screen)) showLoanDialog(null);
-            else showTxDialog(null,"expense",0);
+            else showTxDialog(null,prefDefaultEntryType,0);
         }});
         root.addView(fabBtn);
         setContentView(root);
     }
     void buildNav(){
         navBar.removeAllViews();
-        String[] items={"Home","Accounts","Reports","Search"};
-        String[] icons={"\u2302","\u25a4","\u25d0","\u2315"};
+        java.util.List<String> order=Logic.normalizeNavOrder(prefNavOrder);
+        String[] items=order.toArray(new String[0]);
+        java.util.HashMap<String,String> iconMap=new java.util.HashMap<String,String>();
+        iconMap.put("Home","\u2302"); iconMap.put("Accounts","\u25a4");
+        iconMap.put("Reports","\u25d0"); iconMap.put("Search","\u2315");
         for(int i=0;i<items.length;i++){
             final String it=items[i];
+            String[] icons={iconMap.get(it)};
             boolean sel=it.equals(screen);
             LinearLayout item=new LinearLayout(this); item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER); item.setPadding(dp(2),dp(4),dp(2),dp(2));
-            TextView icon=tv(icons[i],20,true,sel?cBrown:cMuted); icon.setGravity(Gravity.CENTER);
+            TextView icon=tv(icons[0],20,true,sel?cBrown:cMuted); icon.setGravity(Gravity.CENTER);
             icon.setPadding(dp(16),dp(3),dp(16),dp(3));
             if(sel) icon.setBackground(roundBg(cPeach,16));
             item.addView(icon);
-            TextView lab=tv(it,12,sel,sel?cText:cMuted); lab.setGravity(Gravity.CENTER);
-            item.addView(lab);
+            if(prefNavLabels){
+                TextView lab=tv(it,12,sel,sel?cText:cMuted); lab.setGravity(Gravity.CENTER);
+                item.addView(lab);
+            }
+            item.setContentDescription(it);
             item.setBackground(rippleBg(Color.TRANSPARENT,18));
             item.setClickable(true); item.setFocusable(true);
             item.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
-                if(!it.equals(screen)){ screen=it; show(screen); }
+                if(!it.equals(screen)){ settingsSection=null; screen=it; show(screen); }
             }});
             navBar.addView(item,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
             if(sel){ icon.setScaleX(0.85f); icon.setScaleY(0.85f);
@@ -1082,11 +1212,11 @@ public class MainActivity extends Activity {
         // greeting (header title intentionally blank on Home, greeting is the headline)
         TextView greet=tv(greeting()+", "+profileName+".",24,true,cText);
         content.addView(greet);
-        if(quoteIdx<0){
+        if(prefQuote&&quoteIdx<0){
             quoteIdx=Logic.nextQuoteIndex(lastQuoteIdx,new java.util.Random());
             lastQuoteIdx=quoteIdx; save();
         }
-        final TextView quoteV=tv("\uD83D\uDCA1 "+Logic.QUOTES[quoteIdx],13,false,cMuted);
+        final TextView quoteV=tv("\uD83D\uDCA1 "+Logic.QUOTES[Math.max(0,quoteIdx)],13,false,cMuted);
         quoteV.setTypeface(null,Typeface.ITALIC);
         quoteV.setMaxLines(2);
         quoteV.setPadding(0,dp(3),0,0);
@@ -1100,7 +1230,7 @@ public class MainActivity extends Activity {
                     quoteV.animate().alpha(1f).setDuration(220).start();
                 }}).start();
         }});
-        content.addView(quoteV);
+        if(prefQuote) content.addView(quoteV);
         double todayOut=total("expense",cur,t,t);
         String sub=hideAmounts?"Amounts are hidden. Tap the eye on your balance card to show them."
             :(todayOut>0?"You've spent "+moneyWhole(cur,todayOut)+" today. Keep it steady."
@@ -1202,7 +1332,7 @@ public class MainActivity extends Activity {
             accCard.addView(strip); shownAcc++;
         }
         accCard.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ screen="Accounts"; show(screen); }});
-        content.addView(accCard);
+        if(homeCard("accounts")) content.addView(accCard);
 
         // ---- Categories segmented bar ----
         LinearLayout catCard=card();
@@ -1233,7 +1363,7 @@ public class MainActivity extends Activity {
             tr2.addView(tv(moneyWhole(cur,top.getValue().doubleValue()),14,true,cText));
             catCard.addView(tr2);
         }
-        content.addView(catCard);
+        if(homeCard("categories")) content.addView(catCard);
 
         // ---- This week + Last 30 days ----
         LinearLayout weekRow=hRow();
@@ -1262,7 +1392,7 @@ public class MainActivity extends Activity {
             new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(74)));
         LinearLayout.LayoutParams wlp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f); wlp.setMargins(0,0,dp(5),12);
         weekCard.setLayoutParams(wlp);
-        weekRow.addView(weekCard);
+        if(homeCard("week")) weekRow.addView(weekCard);
 
         LinearLayout l30Card=card();
         double[] last30=new double[30]; double sum30=0,sumPrev30=0;
@@ -1280,8 +1410,10 @@ public class MainActivity extends Activity {
             new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(74)));
         LinearLayout.LayoutParams llp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f); llp.setMargins(dp(5),0,0,12);
         l30Card.setLayoutParams(llp);
-        weekRow.addView(l30Card);
-        content.addView(weekRow);
+        if(homeCard("last30")) weekRow.addView(l30Card);
+        if(homeCard("week")&&!homeCard("last30")) wlp.setMargins(0,0,0,12);
+        if(homeCard("last30")&&!homeCard("week")) llp.setMargins(0,0,0,12);
+        if(homeCard("week")||homeCard("last30")) content.addView(weekRow);
 
         // ---- Budgets + Goals cards ----
         LinearLayout bgRow=hRow();
@@ -1300,7 +1432,7 @@ public class MainActivity extends Activity {
         }
         budCard.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ screen="Budgets"; show(screen); }});
         LinearLayout.LayoutParams blp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f); blp.setMargins(0,0,dp(5),12);
-        budCard.setLayoutParams(blp); bgRow.addView(budCard);
+        budCard.setLayoutParams(blp); if(homeCard("budgets")) bgRow.addView(budCard);
 
         LinearLayout goalCard=card(); makeTappable(goalCard,cCard,24);
         goalCard.addView(tv("\u25a3  Goals",15,true,cText)); addSpacer(goalCard,4);
@@ -1314,8 +1446,10 @@ public class MainActivity extends Activity {
         }
         goalCard.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ screen="Goals"; show(screen); }});
         LinearLayout.LayoutParams glp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f); glp.setMargins(dp(5),0,0,12);
-        goalCard.setLayoutParams(glp); bgRow.addView(goalCard);
-        content.addView(bgRow);
+        goalCard.setLayoutParams(glp); if(homeCard("goals")) bgRow.addView(goalCard);
+        if(homeCard("budgets")&&!homeCard("goals")) blp.setMargins(0,0,0,12);
+        if(homeCard("goals")&&!homeCard("budgets")) glp.setMargins(0,0,0,12);
+        if(homeCard("budgets")||homeCard("goals")) content.addView(bgRow);
 
         // ---- Templates ----
         LinearLayout tplCard=card();
@@ -1338,7 +1472,8 @@ public class MainActivity extends Activity {
                 chip.setPadding(dp(14),dp(10),dp(14),dp(10));
                 makeTappable(chip,cInput,18);
                 TextView tav=categoryAvatar(tcat);
-                tav.setLayoutParams(lpM(dp(40),dp(40),0,0,0,4));
+                int tsz2=Math.min(iconTileDp(),46);
+                tav.setLayoutParams(lpM(dp(tsz2),dp(tsz2),0,0,0,4));
                 chip.addView(tav);
                 TextView tlab=tv(tp.name,12,true,cText); tlab.setGravity(Gravity.CENTER);
                 tlab.setMaxLines(1); tlab.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -1355,7 +1490,7 @@ public class MainActivity extends Activity {
             }
             thsv.addView(trow); tplCard.addView(thsv);
         }
-        content.addView(tplCard);
+        if(homeCard("templates")) content.addView(tplCard);
 
         // ---- People & Places ----
         LinearLayout ppRow2=hRow();
@@ -1391,7 +1526,8 @@ public class MainActivity extends Activity {
         }
         peopleCard.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ screen="Search"; show(screen); }});
         LinearLayout.LayoutParams ppl=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
-        ppl.setMargins(0,0,dp(5),12); peopleCard.setLayoutParams(ppl); ppRow2.addView(peopleCard);
+        ppl.setMargins(0,0,dp(5),12); peopleCard.setLayoutParams(ppl);
+        if(homeCard("people")) ppRow2.addView(peopleCard);
 
         LinearLayout placesCard=card(); makeTappable(placesCard,cCard,24);
         placesCard.addView(tv("\u2316  Places",15,true,cText)); addSpacer(placesCard,4);
@@ -1412,8 +1548,11 @@ public class MainActivity extends Activity {
         }
         placesCard.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ screen="Search"; show(screen); }});
         LinearLayout.LayoutParams ppr=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
-        ppr.setMargins(dp(5),0,0,12); placesCard.setLayoutParams(ppr); ppRow2.addView(placesCard);
-        content.addView(ppRow2);
+        ppr.setMargins(dp(5),0,0,12); placesCard.setLayoutParams(ppr);
+        if(homeCard("places")) ppRow2.addView(placesCard);
+        if(homeCard("people")&&!homeCard("places")) ppl.setMargins(0,0,0,12);
+        if(homeCard("places")&&!homeCard("people")) ppr.setMargins(0,0,0,12);
+        if(homeCard("people")||homeCard("places")) content.addView(ppRow2);
 
         // ---- Loans ----
         LinearLayout loanCard=card(); makeTappable(loanCard,cCard,24);
@@ -1440,7 +1579,7 @@ public class MainActivity extends Activity {
                  +" \u00b7 you owe "+moneyWhole(cur,borrowedOut),14,false,cMuted));
         }
         loanCard.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ screen="Loans"; show(screen); }});
-        content.addView(loanCard);
+        if(homeCard("loans")) content.addView(loanCard);
 
         // ---- Spending habits ----
         LinearLayout hab=card();
@@ -1505,7 +1644,7 @@ public class MainActivity extends Activity {
                 13,true,d>0?cExpense:cIncome));
             hab.addView(r); shownMovers++;
         }
-        content.addView(hab);
+        if(homeCard("habits")) content.addView(hab);
 
         // ---- Recent transactions ----
         LinearLayout rh=hRow(); rh.setPadding(dp(2),dp(6),0,dp(8));
@@ -1556,40 +1695,48 @@ public class MainActivity extends Activity {
     View txRow(final Tx t){
         Category cat=categoryById(t.categoryId); Account acc=accountById(t.accountId);
         boolean isTransfer="transfer".equals(t.type);
-        LinearLayout r=hRow(); r.setPadding(0,dp(7),0,dp(7));
+        LinearLayout r=hRow(); r.setPadding(0,dp(prefRowCompact?3:7),0,dp(prefRowCompact?3:7));
         if(isTransfer){
-            TextView tile=tv("\u21c4",18,true,dark?0xFF7FD1C0:0xFF0B7285);
+            int tsz=iconTileDp();
+            TextView tile=tv("\u21c4","small".equals(prefIconSize)?15:("large".equals(prefIconSize)?21:18),
+                true,dark?0xFF7FD1C0:0xFF0B7285);
             tile.setGravity(Gravity.CENTER);
-            tile.setBackground(roundBg(dark?0xFF173A36:0xFFD3F2EC,14));
-            tile.setLayoutParams(lpM(dp(46),dp(46),0,0,12,0));
+            tile.setBackground(roundBg(dark?0xFF173A36:0xFFD3F2EC,iconTileRadius(tsz)));
+            tile.setLayoutParams(lpM(dp(tsz),dp(tsz),0,0,12,0));
             r.addView(tile);
         } else r.addView(cat!=null?categoryAvatar(cat):emojiTile(Logic.defaultCategoryEmoji(t.type,t.type),t.type,catColor(cat)));
         LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
         String title=t.note!=null&&t.note.length()>0?t.note:(cat==null?t.type:cat.name);
-        TextView titleV=tv(title,16,true,cText); titleV.setMaxLines(1);
+        TextView titleV=tv(title,prefRowCompact?14:16,true,cText); titleV.setMaxLines(1);
         titleV.setEllipsize(android.text.TextUtils.TruncateAt.END);
         mid.addView(titleV);
-        String dateShort=t.date;
-        try{ dateShort=new SimpleDateFormat("MMM d",Locale.US).format(
-            new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(t.date)); }catch(Exception ignored){}
+        String dateShort=shortDate(t.date);
         String timeShort=Logic.formatTime12(t.time);
-        String sub;
+        ArrayList<String> parts=new ArrayList<String>();
+        if(prefRowTime&&timeShort.length()>0) parts.add(timeShort);
+        parts.add(dateShort);
         if(isTransfer){
             Account from=accountById(t.fromAccountId), to=accountById(t.toAccountId);
-            String route;
-            if(t.fromAccountId!=0&&t.toAccountId!=0)
-                route="Transfer \u00b7 "+(from==null?"?":from.name)+" \u2192 "+(to==null?"?":to.name);
-            else if(t.toAccountId!=0) route="Transfer in \u00b7 "+(to==null?"":to.name);
-            else route="Transfer out \u00b7 "+(from==null?"":from.name);
-            sub=(timeShort.length()>0?timeShort+" \u00b7 ":"")+dateShort+" \u00b7 "+route;
+            if(prefRowAccount){
+                if(t.fromAccountId!=0&&t.toAccountId!=0)
+                    parts.add("Transfer \u00b7 "+(from==null?"?":from.name)+" \u2192 "+(to==null?"?":to.name));
+                else if(t.toAccountId!=0) parts.add("Transfer in \u00b7 "+(to==null?"":to.name));
+                else parts.add("Transfer out \u00b7 "+(from==null?"":from.name));
+            } else parts.add("Transfer");
+            if(prefRowCategory&&cat!=null&&t.note!=null&&t.note.length()>0) parts.add(cat.name);
         } else {
-            sub=(timeShort.length()>0?timeShort+" \u00b7 ":"")+dateShort+" \u00b7 "+(acc==null?"":acc.name)
-                +(t.note!=null&&t.note.length()>0&&cat!=null?" \u00b7 "+cat.name:"")
-                +(t.description!=null&&t.description.length()>0?" \u00b7 "+t.description:"")
-                +(t.person!=null&&t.person.length()>0?" \u00b7 "+t.person:"")
-                +(t.place!=null&&t.place.length()>0?" \u00b7 "+t.place:"");
+            if(prefRowAccount&&acc!=null) parts.add(acc.name);
+            if(prefRowCategory&&t.note!=null&&t.note.length()>0&&cat!=null) parts.add(cat.name);
         }
-        TextView subV=tv(sub,13,false,cMuted); subV.setMaxLines(1);
+        if(prefRowDescription&&t.description!=null&&t.description.length()>0) parts.add(t.description);
+        if(prefRowPersonPlace){
+            if(t.person!=null&&t.person.length()>0) parts.add(t.person);
+            if(t.place!=null&&t.place.length()>0) parts.add(t.place);
+        }
+        StringBuilder subB=new StringBuilder();
+        for(String part:parts){ if(subB.length()>0) subB.append(" \u00b7 "); subB.append(part); }
+        String sub=subB.toString();
+        TextView subV=tv(sub,prefRowCompact?12:13,false,cMuted); subV.setMaxLines(1);
         subV.setEllipsize(android.text.TextUtils.TruncateAt.END);
         mid.addView(subV);
         r.addView(mid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
@@ -1605,7 +1752,7 @@ public class MainActivity extends Activity {
         String sign="income".equals(t.type)?"+ "
             :(isTransfer&&t.fromAccountId==0&&t.toAccountId!=0?"+ "
             :(isTransfer&&t.toAccountId==0&&t.fromAccountId!=0?"\u2212 ":""));
-        r.addView(tv(sign+money(txCurrency(t),t.amount),16,true,col));
+        r.addView(tv(sign+money(txCurrency(t),t.amount),prefRowCompact?14:16,true,col));
         r.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ showTxDialog(t,t.type,t.goalId);} });
         r.setOnLongClickListener(new View.OnLongClickListener(){ public boolean onLongClick(View v){ confirmDeleteTx(t); return true;} });
         return r;
@@ -1638,7 +1785,8 @@ public class MainActivity extends Activity {
             c.setLayoutParams(lpM(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT,0,0,0,14));
             LinearLayout top=hRow();
             LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
-            mid.addView(tv(accEmoji(acc)+"  "+acc.name,22,true,ink));
+            mid.addView(tv(accEmoji(acc)+"  "+acc.name,
+                "small".equals(prefIconSize)?19:("large".equals(prefIconSize)?25:22),true,ink));
             mid.addView(tv(profileName+" \u00b7 "+acc.currency,14,false,ink));
             top.addView(mid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
             TextView accBal=tv(money(acc.currency,accountBalance(acc)),24,true,ink);
@@ -1676,7 +1824,7 @@ public class MainActivity extends Activity {
                         if(w==0) showAdjustBalanceDialog(acc);
                         else if(w==1) showAccountDialog(acc);
                         else if(w==2){ searchText=acc.name; screen="Search"; show(screen); }
-                        else if(w==3) showTxDialog(null,"expense",0);
+                        else if(w==3) showTxDialog(null,prefDefaultEntryType,0);
                         else showDeleteAccountDialog(acc);
                     }}).show();
             }});
@@ -1791,7 +1939,8 @@ public class MainActivity extends Activity {
     String nowTime(){ return new SimpleDateFormat("HH:mm",Locale.US).format(new Date()); }
     Button chipBtn(String label,boolean sel){
         Button b=btn(label,sel?cAccent:cInput,sel?cOnAccent:cText);
-        b.setTextSize(13); if(sel) b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextSize("small".equals(prefIconSize)?12:("large".equals(prefIconSize)?15:13));
+        if(sel) b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setPadding(dp(13),dp(8),dp(13),dp(8));
         b.setBackground(rippleBg(sel?cAccent:cInput,18));
         return b;
@@ -2271,6 +2420,66 @@ public class MainActivity extends Activity {
             existing!=null?existing.note:(tpl!=null?tpl.note:""),InputType.TYPE_CLASS_TEXT);
         nameIn.setTextSize(17);
         form.addView(nameIn);
+        // name suggestions from history (Entry & Suggestions setting)
+        final LinearLayout suggestBox=new LinearLayout(this);
+        suggestBox.setOrientation(LinearLayout.VERTICAL);
+        form.addView(suggestBox);
+        if(prefSuggestions&&existing==null){
+            nameIn.addTextChangedListener(new TextWatcher(){
+                public void beforeTextChanged(CharSequence cs,int a,int b,int c){}
+                public void afterTextChanged(Editable e){}
+                public void onTextChanged(CharSequence cs,int a,int b,int c){
+                    suggestBox.removeAllViews();
+                    String q=cs.toString().trim().toLowerCase(Locale.US);
+                    if(q.length()==0) return;
+                    // distinct previous titles matching, most recent first
+                    ArrayList<String> titles=new ArrayList<String>();
+                    HashSet<String> seen=new HashSet<String>();
+                    for(Tx x:sortedTxs()){
+                        String n=x.note==null?"":x.note.trim();
+                        if(n.length()==0) continue;
+                        String low=n.toLowerCase(Locale.US);
+                        if(seen.contains(low)) continue;
+                        seen.add(low);
+                        if(low.contains(q)&&!low.equals(q)) titles.add(n);
+                        if(titles.size()>=6) break;
+                    }
+                    if(titles.isEmpty()) return;
+                    suggestBox.addView(tv("Suggestions",11,true,cMuted));
+                    ArrayList<Button> schips=new ArrayList<Button>();
+                    for(final String title:titles){
+                        Button chip=chipBtn(title,false);
+                        chip.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                            nameIn.setText(title);
+                            nameIn.setSelection(title.length());
+                            suggestBox.removeAllViews();
+                            if(prefAutofillCatAcc){
+                                // latest entry with this title decides type/category/account
+                                for(Tx x:sortedTxs()){
+                                    if(x.note!=null&&x.note.trim().equalsIgnoreCase(title)){
+                                        if(!"transfer".equals(x.type)){
+                                            type[0]=x.type;
+                                            for(int j=0;j<4;j++){
+                                                segBtns[j].setBackground(roundBg(
+                                                    typeKeys[j].equals(type[0])?typeCols[j]:cInput,12));
+                                                segBtns[j].setTextColor(
+                                                    typeKeys[j].equals(type[0])?Color.WHITE:cMuted);
+                                            }
+                                            if(x.accountId!=0) selAccId[0]=x.accountId;
+                                            if(x.categoryId!=0) selCatId[0]=x.categoryId;
+                                            if(rebuildDynHolder[0]!=null) rebuildDynHolder[0].run();
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                        }});
+                        schips.add(chip);
+                    }
+                    suggestBox.addView(chipFlow(schips));
+                }
+            });
+        }
 
         // ---- 2) Date + Time side by side ----
         LinearLayout dtRow=hRow();
@@ -2283,9 +2492,7 @@ public class MainActivity extends Activity {
         timeBtn.setPadding(dp(14),dp(10),dp(10),dp(10));
         timeBtn.setBackground(rippleBg(cInput,16));
         final Runnable refreshDateTime=new Runnable(){ public void run(){
-            String dShort=date[0];
-            try{ dShort=new SimpleDateFormat("d MMM yyyy",Locale.US).format(
-                new SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(date[0])); }catch(Exception ignored){}
+            String dShort=Logic.formatDatePref(date[0],prefDateFormat,false);
             dateBtn.setText("\uD83D\uDCC5  Date\n"+dShort);
             String t12=Logic.formatTime12(time[0]);
             timeBtn.setText("\uD83D\uDD50  Time\n"+(t12.length()>0?t12:"No time"));
@@ -2401,6 +2608,7 @@ public class MainActivity extends Activity {
         back.setOnLongClickListener(new View.OnLongClickListener(){ public boolean onLongClick(View v){
             amountView.setText("0"); updatePreview.run(); return true; }});
         keypadBox.addView(back);
+        if(!prefKeypadDefault) keypadBox.setVisibility(View.GONE);
         form.addView(keypadBox);
         updatePreview.run();
         addSpacer(form,6);
@@ -3406,7 +3614,7 @@ public class MainActivity extends Activity {
         chev.setBackground(roundBg(cPeach,16)); chev.setLayoutParams(lpM(dp(40),dp(40),0,0,0,0));
         prof.addView(chev);
         prof.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
-            dialog.dismiss(); screen="Settings"; show(screen); }});
+            dialog.dismiss(); openSettings("profile"); }});
         sheet.addView(prof); addSpacer(sheet,16);
 
         // theme segmented
@@ -3429,28 +3637,37 @@ public class MainActivity extends Activity {
         sheet.addView(themeSeg); addSpacer(sheet,18);
         sheet.addView(tv("Shortcuts",18,true,cText)); addSpacer(sheet,10);
 
-        // shortcuts 2x2
-        String[][] shortcuts={
-            {hideAmounts?"Show amounts":"Hide amounts","\u25ce"},
-            {"Data & Backup","\u21c4"},
-            {"Export","\u2197"},
-            {"Customize","\u2630"}};
-        for(int row=0;row<2;row++){
+        // shortcuts (chosen in Settings > Profile shortcuts)
+        ArrayList<String[]> shortcutList=new ArrayList<String[]>();
+        if(prefScHide) shortcutList.add(new String[]{hideAmounts?"Show amounts":"Hide amounts","\u25ce","hide"});
+        if(prefScBackup) shortcutList.add(new String[]{"Data & Backup","\u21c4","backup"});
+        if(prefScExport) shortcutList.add(new String[]{"Export","\u2197","export"});
+        if(prefScCustomize) shortcutList.add(new String[]{"Customize","\u2630","customize"});
+        if(shortcutList.isEmpty()){
+            sheet.addView(tv("No shortcuts chosen. Turn some on in Settings \u2192 Profile shortcuts.",13,false,cMuted));
+            addSpacer(sheet,10);
+        }
+        for(int i=0;i<shortcutList.size();i+=2){
             LinearLayout r=hRow();
             for(int col=0;col<2;col++){
-                final int idx=row*2+col;
+                int idx=i+col;
+                if(idx>=shortcutList.size()){
+                    r.addView(new View(this),new LinearLayout.LayoutParams(0,1,1f));
+                    continue;
+                }
+                final String action=shortcutList.get(idx)[2];
                 LinearLayout tile=new LinearLayout(this); tile.setOrientation(LinearLayout.VERTICAL);
                 tile.setPadding(dp(16),dp(14),dp(16),dp(14)); tile.setElevation(dp(1));
                 makeTappable(tile,cCard,20);
-                tile.addView(tv(shortcuts[idx][1],20,true,cAccent));
+                tile.addView(tv(shortcutList.get(idx)[1],20,true,cAccent));
                 addSpacer(tile,10);
-                tile.addView(tv(shortcuts[idx][0],16,true,cText));
+                tile.addView(tv(shortcutList.get(idx)[0],16,true,cText));
                 tile.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                     dialog.dismiss();
-                    if(idx==0){ hideAmounts=!hideAmounts; save(); show(screen); }
-                    else if(idx==1){ showDataBackupDialog(); }
-                    else if(idx==2){ shareCsv(); }
-                    else showCustomizeDialog();
+                    if("hide".equals(action)){ hideAmounts=!hideAmounts; save(); show(screen); }
+                    else if("backup".equals(action)){ openSettings("data"); }
+                    else if("export".equals(action)){ shareCsv(); }
+                    else openSettings("customize");
                 }});
                 LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
                 tlp.setMargins(col==0?0:dp(5),0,col==0?dp(5):0,10);
@@ -3465,8 +3682,8 @@ public class MainActivity extends Activity {
         settingsRow.addView(tv("\u2699",20,true,cText));
         settingsRow.addView(tv("   Settings",17,true,cText));
         settingsRow.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
-            dialog.dismiss(); screen="Settings"; show(screen); }});
-        sheet.addView(settingsRow);
+            dialog.dismiss(); openSettings(null); }});
+        if(prefScSettings) sheet.addView(settingsRow);
 
         dialog.setContentView(sheet);
         Window w=dialog.getWindow();
@@ -3525,14 +3742,15 @@ public class MainActivity extends Activity {
             accRow.addView(b,alp);
         }
         form.addView(accRow); addSpacer(form,14);
-        String[][] links={{"Accounts","Accounts"},{"Budgets","Budgets"},{"Savings goals","Goals"},{"Templates","Templates"},{"Loans","Loans"},{"Categories, exchange rate & more","Settings"}};
+        String[][] links={{"Accounts","Accounts"},{"Budgets","Budgets"},{"Savings goals","Goals"},{"Templates","Templates"},{"Loans","Loans"},{"Categories, exchange rate & more","Settings:manage"}};
         for(final String[] link:links){
             Button b=btn(link[0],cInput,cText);
             b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL); b.setPadding(dp(14),dp(12),dp(14),dp(12));
             b.setBackground(rippleBg(cInput,14));
             b.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                 if(holder[0]!=null) holder[0].dismiss();
-                screen=link[1]; show(screen);
+                if(link[1].startsWith("Settings:")) openSettings(link[1].substring(9));
+                else { screen=link[1]; show(screen); }
             }});
             form.addView(b); addSpacer(form,8);
         }
@@ -3540,82 +3758,167 @@ public class MainActivity extends Activity {
             .setNegativeButton("Close",null).show();
     }
 
-    void showSettings(){
-        content.addView(screenHeader("Settings"));
-        // appearance & currency
-        LinearLayout look=card(); look.addView(tv("Appearance & currency",16,true,cText)); addSpacer(look,8);
-        LinearLayout themeSeg=hRow();
-        final String[] themeKeys={"system","light","dark"};
-        final String[] themeLabels={"System","Light","Dark"};
-        for(int i=0;i<3;i++){
-            final String key=themeKeys[i];
-            boolean sel=key.equals(themePref);
-            Button b=btn(themeLabels[i],sel?cAccent:cInput,sel?cOnAccent:cMuted);
-            b.setBackground(rippleBg(sel?cAccent:cInput,14));
-            b.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
-                if(!key.equals(themePref)){ themePref=key; save(); recreate(); } }});
-            LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
-            tlp.setMargins(i==0?0:dp(4),0,i==2?0:dp(4),0);
-            themeSeg.addView(b,tlp);
-        }
-        look.addView(themeSeg); addSpacer(look,10);
-        LinearLayout curRow=hRow();
-        for(final String cur:new String[]{"SAR","BDT"}){
-            boolean sel=cur.equals(primaryCurrency);
-            Button b=btn("Main: "+cur,sel?cAccent:cInput,sel?cOnAccent:cMuted);
-            b.setBackground(rippleBg(sel?cAccent:cInput,14));
-            b.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
-                primaryCurrency=cur; save(); show(screen); }});
-            LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
-            clp.setMargins(cur.equals("SAR")?0:dp(4),0,cur.equals("SAR")?dp(4):0,0);
-            curRow.addView(b,clp);
-        }
-        look.addView(curRow); addSpacer(look,10);
-        Button hideBtn=btn(hideAmounts?"Show amounts":"Hide amounts",cInput,cText);
-        hideBtn.setBackground(rippleBg(cInput,14));
-        hideBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
-            hideAmounts=!hideAmounts; save(); show(screen); }});
-        look.addView(hideBtn); addSpacer(look,10);
-        LinearLayout manageRow=hRow();
-        Button budBtn=btn("Budgets",cInput,cText); budBtn.setBackground(rippleBg(cInput,14));
-        budBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ screen="Budgets"; show(screen); }});
-        Button goalBtn=btn("Savings goals",cInput,cText); goalBtn.setBackground(rippleBg(cInput,14));
-        goalBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ screen="Goals"; show(screen); }});
-        LinearLayout.LayoutParams mlp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f); mlp.setMargins(0,0,dp(4),0);
-        manageRow.addView(budBtn,mlp);
-        LinearLayout.LayoutParams mlp2=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f); mlp2.setMargins(dp(4),0,0,0);
-        manageRow.addView(goalBtn,mlp2);
-        look.addView(manageRow); addSpacer(look,8);
-        LinearLayout manageRow2=hRow();
-        Button tplBtn=btn("Templates",cInput,cText); tplBtn.setBackground(rippleBg(cInput,14));
-        tplBtn.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ screen="Templates"; show(screen); }});
-        Button loanBtn2=btn("Loans",cInput,cText); loanBtn2.setBackground(rippleBg(cInput,14));
-        loanBtn2.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ screen="Loans"; show(screen); }});
-        LinearLayout.LayoutParams mlp3=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f); mlp3.setMargins(0,0,dp(4),0);
-        manageRow2.addView(tplBtn,mlp3);
-        LinearLayout.LayoutParams mlp4=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f); mlp4.setMargins(dp(4),0,0,0);
-        manageRow2.addView(loanBtn2,mlp4);
-        look.addView(manageRow2); addSpacer(look,12);
-        look.addView(tv("Accent colour",14,true,cText)); addSpacer(look,6);
-        LinearLayout accRow2=hRow();
-        String[][] accents2={{"peach","Peach"},{"teal","Teal"},{"blue","Blue"},{"purple","Purple"}};
-        int[] accCols2={0xFFFAD9C8,0xFFD3F2EC,0xFFDCE4FF,0xFFE9E2FF};
-        for(int i=0;i<accents2.length;i++){
-            final String key=accents2[i][0];
-            boolean sel=key.equals(accentPref);
-            Button b=btn((sel?"\u2713 ":"")+accents2[i][1],accCols2[i],0xFF3B2318);
+    void openSettings(String section){
+        settingsSection=section;
+        screen="Settings";
+        show(screen);
+    }
+    LinearLayout settingsHeader(String title,final boolean toHub){
+        LinearLayout h=hRow(); h.setPadding(0,dp(4),0,dp(14));
+        Button back=btn("\u2190",Color.TRANSPARENT,cText);
+        back.setTextSize(24); back.setPadding(dp(4),dp(2),dp(14),dp(2));
+        back.setContentDescription(toHub?"Back to Settings":"Back");
+        back.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            if(toHub){ settingsSection=null; show("Settings"); }
+            else { settingsSection=null; show("Home"); }
+        }});
+        h.addView(back);
+        h.addView(tv(title,26,true,cText),
+            new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        return h;
+    }
+    interface BoolSetter { void set(boolean v); }
+    interface StrSetter { void set(String v); }
+    void toggleRow(LinearLayout parent,String title,String subtitle,boolean checked,
+                   final BoolSetter setter,final boolean refresh){
+        LinearLayout r=hRow(); r.setPadding(0,dp(8),0,dp(8));
+        LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+        mid.addView(tv(title,15,true,cText));
+        if(subtitle!=null&&subtitle.length()>0) mid.addView(tv(subtitle,12,false,cMuted));
+        r.addView(mid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        final boolean[] state={checked};
+        final Button pill=btn(state[0]?"On":"Off",state[0]?cAccent:cInput,state[0]?cOnAccent:cMuted);
+        pill.setTextSize(13); pill.setPadding(dp(16),dp(7),dp(16),dp(7));
+        pill.setBackground(rippleBg(state[0]?cAccent:cInput,16));
+        pill.setContentDescription(title+(state[0]?" on":" off"));
+        pill.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            state[0]=!state[0];
+            setter.set(state[0]);
+            save();
+            if(refresh) show(screen);
+            else {
+                pill.setText(state[0]?"On":"Off");
+                pill.setTextColor(state[0]?cOnAccent:cMuted);
+                pill.setBackground(rippleBg(state[0]?cAccent:cInput,16));
+                pill.setContentDescription(title+(state[0]?" on":" off"));
+                buildNav();
+            }
+        }});
+        r.addView(pill);
+        parent.addView(r);
+    }
+    void choiceSeg(LinearLayout parent,String[] keys,String[] labels,String current,
+                   final StrSetter setter){
+        LinearLayout row=hRow();
+        for(int i=0;i<keys.length;i++){
+            final String key=keys[i];
+            boolean sel=key.equals(current);
+            Button b=btn(labels[i],sel?cAccent:cInput,sel?cOnAccent:cMuted);
             b.setTextSize(13); b.setPadding(dp(4),dp(10),dp(4),dp(10));
-            b.setBackground(rippleBg(accCols2[i],14));
+            b.setBackground(rippleBg(sel?cAccent:cInput,14));
             b.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
-                accentPref=key; save(); recreate(); }});
-            LinearLayout.LayoutParams alp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
-            alp.setMargins(i==0?0:dp(4),0,i==accents2.length-1?0:dp(4),0);
-            accRow2.addView(b,alp);
+                setter.set(key); save(); show(screen);
+            }});
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+            lp.setMargins(i==0?0:dp(4),0,i==keys.length-1?0:dp(4),0);
+            row.addView(b,lp);
         }
-        look.addView(accRow2);
-        content.addView(look);
-        // profile
-        LinearLayout prof=card(); prof.addView(tv("Profile",16,true,cText)); addSpacer(prof,8);
+        parent.addView(row);
+    }
+    LinearLayout settingsGroup(){
+        LinearLayout g=new LinearLayout(this); g.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg=roundBg(cCard,24); bg.setStroke(dp(1),cBorder);
+        g.setBackground(bg); g.setElevation(dp(2));
+        g.setLayoutParams(lpM(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,0,0,0,14));
+        return g;
+    }
+    void hubRow(LinearLayout group,String glyph,int tileColor,String title,String subtitle,
+                final String section,boolean last){
+        LinearLayout r=hRow(); r.setPadding(dp(14),dp(13),dp(10),dp(13));
+        makeTappable(r,Color.TRANSPARENT,0);
+        TextView tile=tv(glyph,19,true,dark?mixColor(tileColor,Color.WHITE,0.45f)
+            :mixColor(tileColor,Color.BLACK,0.35f));
+        tile.setGravity(Gravity.CENTER);
+        tile.setBackground(roundBg(dark?mixColor(tileColor,0xFF1D1410,0.68f)
+            :mixColor(tileColor,Color.WHITE,0.72f),14));
+        tile.setLayoutParams(lpM(dp(48),dp(48),0,0,14,0));
+        r.addView(tile);
+        LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+        mid.addView(tv(title,16,true,cText));
+        TextView sub=tv(subtitle,13,false,cMuted); sub.setMaxLines(2);
+        mid.addView(sub);
+        r.addView(mid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        r.addView(tv("\u203a",22,true,cMuted));
+        r.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            openSettings(section); }});
+        group.addView(r);
+        if(!last){
+            View div=new View(this);
+            div.setBackgroundColor(cBorder);
+            div.setLayoutParams(lpM(ViewGroup.LayoutParams.MATCH_PARENT,1,dp(76),0,dp(14),0));
+            group.addView(div);
+        }
+    }
+    void showSettings(){
+        if(settingsSection==null) showSettingsHub();
+        else if("profile".equals(settingsSection)) showSettingsProfile();
+        else if("customize".equals(settingsSection)) showSettingsCustomize();
+        else if("currency".equals(settingsSection)) showSettingsCurrency();
+        else if("entry".equals(settingsSection)) showSettingsEntry();
+        else if("navigation".equals(settingsSection)) showSettingsNavigation();
+        else if("home".equals(settingsSection)) showSettingsHome();
+        else if("shortcuts".equals(settingsSection)) showSettingsShortcuts();
+        else if("icons".equals(settingsSection)) showSettingsIcons();
+        else if("rowlayout".equals(settingsSection)) showSettingsRowLayout();
+        else if("reorder".equals(settingsSection)) showSettingsReorder();
+        else if("manage".equals(settingsSection)) showSettingsManage();
+        else if("data".equals(settingsSection)) showSettingsData();
+        else if("privacy".equals(settingsSection)) showSettingsPrivacy();
+        else if("about".equals(settingsSection)) showSettingsAbout();
+        else { settingsSection=null; showSettingsHub(); }
+    }
+    void showSettingsHub(){
+        content.addView(settingsHeader("Settings",false));
+        // profile card
+        LinearLayout prof=hRow(); prof.setPadding(dp(16),dp(14),dp(16),dp(14));
+        prof.setElevation(dp(2)); makeTappable(prof,cCard,24);
+        prof.setLayoutParams(lpM(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,0,0,0,14));
+        View pav=profileAvatarView(56);
+        pav.setLayoutParams(lpM(dp(56),dp(56),0,0,14,0));
+        prof.addView(pav);
+        LinearLayout pmid=new LinearLayout(this); pmid.setOrientation(LinearLayout.VERTICAL);
+        pmid.addView(tv(profileName,19,true,cText));
+        pmid.addView(tv("Currency: "+primaryCurrency,14,false,cMuted));
+        prof.addView(pmid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        prof.addView(tv("\u203a",22,true,cMuted));
+        prof.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            openSettings("profile"); }});
+        content.addView(prof);
+
+        LinearLayout g1=settingsGroup();
+        hubRow(g1,"\u2637",0xFFE64980,"Customize","Theme, accent colour and appearance","customize",false);
+        hubRow(g1,"\u09f3",0xFFF08C00,"Currency & Formats","Main currency, exchange rate and number formats","currency",false);
+        hubRow(g1,"\u270e",0xFF1971C2,"Entry & Suggestions","Autofill suggestions from your history","entry",false);
+        hubRow(g1,"\u25ad",0xFF4C6EF5,"Navigation bar","Choose and reorder destinations","navigation",false);
+        hubRow(g1,"\u2302",0xFF0CA678,"Home Screen","Choose which overview cards appear","home",false);
+        hubRow(g1,"\u25a6",0xFFF59F00,"Profile shortcuts","Choose shortcuts in the profile menu","shortcuts",false);
+        hubRow(g1,"\u25e7",0xFFE8B400,"Icons & Visuals","Icon shape and size","icons",false);
+        hubRow(g1,"\u2630",0xFF7048E8,"Transaction Row Layout","Choose what appears in transaction rows","rowlayout",true);
+        content.addView(g1);
+
+        LinearLayout g2=settingsGroup();
+        hubRow(g2,"\u2261",0xFF94A312,"Reorder accounts","Order used in Accounts, Home and entry chips","reorder",false);
+        hubRow(g2,"\u25a4",0xFF1098AD,"Manage","Accounts, categories, budgets, goals, templates, loans","manage",false);
+        hubRow(g2,"\u21c4",0xFF1E9E57,"Data & Backup","Backup, restore, import and export","data",false);
+        hubRow(g2,"\u25ce",0xFFD64545,"Privacy",hideAmounts?"Amounts are hidden":"Hide amounts","privacy",false);
+        hubRow(g2,"\u24d8",0xFF9C6644,"About","Hisaab Tracker 2.7 \u00b7 Built with Muse","about",true);
+        content.addView(g2);
+    }
+    void showSettingsProfile(){
+        content.addView(settingsHeader("Profile",true));
+        LinearLayout prof=card();
         LinearLayout pr=hRow();
         View pav=profileAvatarView(72);
         pav.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ startPhotoPicker();} });
@@ -3623,6 +3926,7 @@ public class MainActivity extends Activity {
         LinearLayout pmid=new LinearLayout(this); pmid.setOrientation(LinearLayout.VERTICAL);
         pmid.addView(tv(profileName,18,true,cText));
         pmid.addView(tv(profileBitmap!=null?"Tap photo to change it":"Add a photo to personalize your home screen",12,false,cMuted));
+        pmid.addView(tv("Currency: "+primaryCurrency,12,false,cMuted));
         pr.addView(pmid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
         prof.addView(pr); addSpacer(prof,6);
         final EditText nameIn=input("Your name",profileName,InputType.TYPE_CLASS_TEXT);
@@ -3646,57 +3950,322 @@ public class MainActivity extends Activity {
         }
         prof.addView(photoBtns);
         content.addView(prof);
-
-        // backup & restore
-        LinearLayout bk=card(); bk.addView(tv("Backup & restore",16,true,cText));
-        int receiptCount=0; long receiptBytes=0;
-        for(Tx x:txs) if(x.receipt!=null&&x.receipt.length()>0){
-            File rf=receiptFile(x.receipt);
-            if(rf!=null&&rf.exists()){ receiptCount++; receiptBytes+=rf.length(); }
+    }
+    void showSettingsCustomize(){
+        content.addView(settingsHeader("Customize",true));
+        LinearLayout c=card();
+        c.addView(tv("Theme",15,true,cText));
+        c.addView(tv("Follow your phone, or always light or dark.",12,false,cMuted));
+        addSpacer(c,8);
+        LinearLayout themeSeg=hRow();
+        final String[] themeKeys={"system","light","dark"};
+        final String[] themeLabels={"System","Light","Dark"};
+        for(int i=0;i<3;i++){
+            final String key=themeKeys[i];
+            boolean sel=key.equals(themePref);
+            Button b=btn(themeLabels[i],sel?cAccent:cInput,sel?cOnAccent:cMuted);
+            b.setBackground(rippleBg(sel?cAccent:cInput,14));
+            b.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                if(!key.equals(themePref)){ themePref=key; save(); recreate(); } }});
+            LinearLayout.LayoutParams tlp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+            tlp.setMargins(i==0?0:dp(4),0,i==2?0:dp(4),0);
+            themeSeg.addView(b,tlp);
         }
-        bk.addView(tv("One backup file holds everything: entries, accounts, categories, budgets, goals, templates, loans, exchange rate, your name, photo"
-            +(receiptCount>0?" and "+receiptCount+" receipt photo"+(receiptCount==1?"":"s")
-                +" ("+String.format(Locale.US,"%.1f",receiptBytes/1048576.0)+" MB)":"")
-            +". Keep a copy somewhere safe (Downloads, Drive, WhatsApp to yourself). Restore replaces all current data."
-            +(Logic.backupDue(lastBackupAt,System.currentTimeMillis())
-                ?"\n\n\u23f0 "+(lastBackupAt<=0?"No backup exported yet.":"Last backup was over a week ago."):""),
-            13,false,cMuted));
-        addSpacer(bk,8);
-        Button bkDl=btn("Save backup to Downloads",cAccent,cOnAccent);
-        bkDl.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ saveBackupDownloads();} });
-        bk.addView(bkDl); addSpacer(bk,8);
-        Button bkShare=btn("Share backup file",cInput,cText);
-        bkShare.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ shareBackup();} });
-        bk.addView(bkShare); addSpacer(bk,8);
-        Button bkRestore=btn("Restore from backup file",cInput,cSaving);
-        bkRestore.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ startRestorePicker();} });
-        bk.addView(bkRestore); addSpacer(bk,10);
-        bk.addView(tv("Import from Paisa (CSV)",15,true,cText));
-        bk.addView(tv("Export a CSV from Paisa, then choose it here. Duplicates are skipped automatically, so importing the same file twice is safe \u2014 re-importing after an update only adds what was missing, including transfers.",13,false,cMuted));
-        addSpacer(bk,8);
-        Button bkImport=btn("Import from Paisa (CSV)",cAccent,cOnAccent);
-        bkImport.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ startImportPicker();} });
-        bk.addView(bkImport);
-        content.addView(bk);
-
-        LinearLayout rateCard=card(); rateCard.addView(tv("Exchange rate",16,true,cText));
-        rateCard.addView(tv("How many BDT is 1 SAR? Used only for combined totals.",13,false,cMuted));
-        final EditText rateIn=input("e.g. 32.50",rate>0?String.valueOf(rate):"",InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        rateCard.addView(rateIn);
+        c.addView(themeSeg); addSpacer(c,14);
+        c.addView(tv("Accent colour",15,true,cText));
+        c.addView(tv("Changes highlights, buttons and the balance card tint.",12,false,cMuted));
+        addSpacer(c,8);
+        LinearLayout accRow=hRow();
+        String[][] accents={{"peach","Peach"},{"teal","Teal"},{"blue","Blue"},{"purple","Purple"}};
+        int[] accCols={0xFFFAD9C8,0xFFD3F2EC,0xFFDCE4FF,0xFFE9E2FF};
+        for(int i=0;i<accents.length;i++){
+            final String key=accents[i][0];
+            boolean sel=key.equals(accentPref);
+            Button b=btn((sel?"\u2713 ":"")+accents[i][1],accCols[i],0xFF3B2318);
+            b.setTextSize(13); b.setPadding(dp(4),dp(10),dp(4),dp(10));
+            b.setBackground(rippleBg(accCols[i],14));
+            b.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                accentPref=key; save(); recreate(); }});
+            LinearLayout.LayoutParams alp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+            alp.setMargins(i==0?0:dp(4),0,i==accents.length-1?0:dp(4),0);
+            accRow.addView(b,alp);
+        }
+        c.addView(accRow); addSpacer(c,8);
+        toggleRow(c,"Money quote on Home","A short quote under your greeting; tap it for another",
+            prefQuote,new BoolSetter(){ public void set(boolean v){ prefQuote=v; }},false);
+        content.addView(c);
+    }
+    void showSettingsCurrency(){
+        content.addView(settingsHeader("Currency & Formats",true));
+        LinearLayout c=card();
+        c.addView(tv("Main currency",15,true,cText));
+        c.addView(tv("Shown big on Home and Reports. The other currency stays visible too.",12,false,cMuted));
+        addSpacer(c,8);
+        LinearLayout curRow=hRow();
+        for(final String cur:new String[]{"SAR","BDT"}){
+            boolean sel=cur.equals(primaryCurrency);
+            Button b=btn(cur.equals("SAR")?"SAR \u00b7 Saudi Riyal":"BDT \u00b7 Taka",
+                sel?cAccent:cInput,sel?cOnAccent:cMuted);
+            b.setBackground(rippleBg(sel?cAccent:cInput,14));
+            b.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                primaryCurrency=cur; save(); show(screen); }});
+            LinearLayout.LayoutParams clp=new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f);
+            clp.setMargins(cur.equals("SAR")?0:dp(4),0,cur.equals("SAR")?dp(4):0,0);
+            curRow.addView(b,clp);
+        }
+        c.addView(curRow); addSpacer(c,14);
+        c.addView(tv("Exchange rate",15,true,cText));
+        c.addView(tv("How many BDT is 1 SAR? Used only for combined totals.",12,false,cMuted));
+        final EditText rateIn=input("e.g. 32.50",rate>0?String.valueOf(rate):"",
+            InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        c.addView(rateIn);
         Button saveRate=btn("Save rate",cAccent,cOnAccent);
         saveRate.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
             double r=evalExpr(rateIn.getText().toString());
             if(Double.isNaN(r)||r<0){ toast("Enter a valid rate"); return; }
             rate=r; save(); toast("Rate saved"); show(screen);
         }});
-        rateCard.addView(saveRate); content.addView(rateCard);
+        c.addView(saveRate); addSpacer(c,8);
+        toggleRow(c,"Show decimals","Amounts as "+symbol(primaryCurrency)+" 394.00 instead of "
+            +symbol(primaryCurrency)+" 394",prefDecimals,
+            new BoolSetter(){ public void set(boolean v){ prefDecimals=v; }},true);
+        addSpacer(c,8);
+        c.addView(tv("Date format",15,true,cText)); addSpacer(c,8);
+        choiceSeg(c,new String[]{"dmy","mdy","slash"},
+            new String[]{"11 Dec 2026","Dec 11, 2026","11/12/2026"},prefDateFormat,
+            new StrSetter(){ public void set(String v){ prefDateFormat=v; }});
+        addSpacer(c,8);
+        c.addView(tv("Example: "+prettyDate(today()),13,false,cMuted));
+        content.addView(c);
+    }
+    void showSettingsEntry(){
+        content.addView(settingsHeader("Entry & Suggestions",true));
+        LinearLayout c=card();
+        toggleRow(c,"Name suggestions","Suggest previous entry names while you type",
+            prefSuggestions,new BoolSetter(){ public void set(boolean v){ prefSuggestions=v; }},false);
+        toggleRow(c,"Autofill category & account",
+            "When you pick a suggestion, use its last category and account",
+            prefAutofillCatAcc,new BoolSetter(){ public void set(boolean v){ prefAutofillCatAcc=v; }},false);
+        toggleRow(c,"Calculator keypad by default","Show the keypad when Add Entry opens",
+            prefKeypadDefault,new BoolSetter(){ public void set(boolean v){ prefKeypadDefault=v; }},false);
+        addSpacer(c,10);
+        c.addView(tv("Default entry type",15,true,cText));
+        c.addView(tv("What the + button starts with.",12,false,cMuted));
+        addSpacer(c,8);
+        choiceSeg(c,new String[]{"expense","income"},new String[]{"Expense","Income"},
+            prefDefaultEntryType,new StrSetter(){ public void set(String v){ prefDefaultEntryType=v; }});
+        content.addView(c);
+    }
+    void showSettingsNavigation(){
+        content.addView(settingsHeader("Navigation bar",true));
+        LinearLayout c=card();
+        c.addView(tv("Order",15,true,cText));
+        c.addView(tv("Home stays first. Use the arrows to reorder the rest.",12,false,cMuted));
+        addSpacer(c,8);
+        java.util.List<String> order=Logic.normalizeNavOrder(prefNavOrder);
+        java.util.HashMap<String,String> glyphs=new java.util.HashMap<String,String>();
+        glyphs.put("Home","\u2302"); glyphs.put("Accounts","\u25a4");
+        glyphs.put("Reports","\u25d0"); glyphs.put("Search","\u2315");
+        for(int i=0;i<order.size();i++){
+            final String item=order.get(i);
+            LinearLayout r=hRow(); r.setPadding(0,dp(6),0,dp(6));
+            r.addView(tv(glyphs.get(item)+"   "+item,16,true,cText),
+                new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+            if(i==0){
+                r.addView(tv("First",12,false,cMuted));
+            } else {
+                Button up=btn("\u2191",cInput,cText); up.setTextSize(16);
+                up.setPadding(dp(14),dp(6),dp(14),dp(6));
+                up.setContentDescription("Move "+item+" up");
+                up.setEnabled(i>1);
+                if(i<=1) up.setAlpha(0.35f);
+                up.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                    prefNavOrder=Logic.moveNavItem(prefNavOrder,item,-1); save(); show(screen); }});
+                r.addView(up);
+                Button down=btn("\u2193",cInput,cText); down.setTextSize(16);
+                down.setPadding(dp(14),dp(6),dp(14),dp(6));
+                down.setContentDescription("Move "+item+" down");
+                down.setEnabled(i<order.size()-1);
+                if(i>=order.size()-1) down.setAlpha(0.35f);
+                down.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                    prefNavOrder=Logic.moveNavItem(prefNavOrder,item,1); save(); show(screen); }});
+                LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+                dlp.setMargins(dp(8),0,0,0); down.setLayoutParams(dlp);
+                r.addView(down);
+            }
+            c.addView(r);
+        }
+        addSpacer(c,6);
+        toggleRow(c,"Show labels","Names under the navigation icons",
+            prefNavLabels,new BoolSetter(){ public void set(boolean v){ prefNavLabels=v; }},false);
+        content.addView(c);
+    }
+    void showSettingsHome(){
+        content.addView(settingsHeader("Home Screen",true));
+        LinearLayout c=card();
+        c.addView(tv("Overview cards",15,true,cText));
+        c.addView(tv("Choose which cards appear under Overview on Home.",12,false,cMuted));
+        addSpacer(c,4);
+        String[][] cards={
+            {"accounts","Accounts"},{"categories","Categories"},{"week","This week"},
+            {"last30","Last 30 days"},{"budgets","Budgets"},{"goals","Goals"},
+            {"templates","Templates"},{"people","People"},{"places","Places"},
+            {"loans","Loans"},{"habits","Spending habits"}};
+        for(final String[] cd:cards){
+            toggleRow(c,cd[1],"",homeCard(cd[0]),
+                new BoolSetter(){ public void set(boolean v){
+                    prefHomeCards.put(cd[0],Boolean.valueOf(v)); }},false);
+        }
+        content.addView(c);
+    }
+    void showSettingsShortcuts(){
+        content.addView(settingsHeader("Profile shortcuts",true));
+        LinearLayout c=card();
+        c.addView(tv("Shortcuts in the profile menu",15,true,cText));
+        c.addView(tv("Shown when you tap your photo. Theme choice always stays.",12,false,cMuted));
+        addSpacer(c,4);
+        toggleRow(c,"Hide amounts","",prefScHide,
+            new BoolSetter(){ public void set(boolean v){ prefScHide=v; }},false);
+        toggleRow(c,"Data & Backup","",prefScBackup,
+            new BoolSetter(){ public void set(boolean v){ prefScBackup=v; }},false);
+        toggleRow(c,"Export CSV","",prefScExport,
+            new BoolSetter(){ public void set(boolean v){ prefScExport=v; }},false);
+        toggleRow(c,"Customize","",prefScCustomize,
+            new BoolSetter(){ public void set(boolean v){ prefScCustomize=v; }},false);
+        toggleRow(c,"Settings","",prefScSettings,
+            new BoolSetter(){ public void set(boolean v){ prefScSettings=v; }},false);
+        content.addView(c);
+    }
+    void showSettingsIcons(){
+        content.addView(settingsHeader("Icons & Visuals",true));
+        LinearLayout c=card();
+        c.addView(tv("Icon shape",15,true,cText)); addSpacer(c,8);
+        choiceSeg(c,new String[]{"rounded","square","circle"},
+            new String[]{"Rounded","Square","Circle"},prefIconShape,
+            new StrSetter(){ public void set(String v){ prefIconShape=v; }});
+        addSpacer(c,14);
+        c.addView(tv("Icon size",15,true,cText)); addSpacer(c,8);
+        choiceSeg(c,new String[]{"small","medium","large"},
+            new String[]{"Small","Medium","Large"},prefIconSize,
+            new StrSetter(){ public void set(String v){ prefIconSize=v; }});
+        addSpacer(c,14);
+        c.addView(tv("Preview",15,true,cText)); addSpacer(c,8);
+        LinearLayout prev=hRow();
+        Category pc=null;
+        for(Category x:categories) if("expense".equals(x.type)){ pc=x; break; }
+        prev.addView(pc!=null?categoryAvatar(pc):emojiTile("\uD83E\uDD6A","Food",cAccent));
+        prev.addView(tv((pc!=null?pc.name:"Food")+"  \u00b7  category",14,false,cText),
+            new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        c.addView(prev); addSpacer(c,8);
+        LinearLayout prev2=hRow();
+        Account pa=accounts.isEmpty()?null:accounts.get(0);
+        prev2.addView(pa!=null?accountAvatar(pa):emojiTile("\uD83D\uDCB5","Cash",cAccent));
+        prev2.addView(tv((pa!=null?pa.name:"Cash")+"  \u00b7  account",14,false,cText),
+            new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+        c.addView(prev2);
+        c.addView(tv("Applies to category and account tiles in rows, chips and lists.",12,false,cMuted));
+        content.addView(c);
+    }
+    void showSettingsRowLayout(){
+        content.addView(settingsHeader("Transaction Row Layout",true));
+        LinearLayout c=card();
+        c.addView(tv("What appears in transaction rows",15,true,cText));
+        addSpacer(c,4);
+        toggleRow(c,"Time","",prefRowTime,
+            new BoolSetter(){ public void set(boolean v){ prefRowTime=v; }},true);
+        toggleRow(c,"Account","",prefRowAccount,
+            new BoolSetter(){ public void set(boolean v){ prefRowAccount=v; }},true);
+        toggleRow(c,"Category","",prefRowCategory,
+            new BoolSetter(){ public void set(boolean v){ prefRowCategory=v; }},true);
+        toggleRow(c,"Person & place","",prefRowPersonPlace,
+            new BoolSetter(){ public void set(boolean v){ prefRowPersonPlace=v; }},true);
+        toggleRow(c,"Description","",prefRowDescription,
+            new BoolSetter(){ public void set(boolean v){ prefRowDescription=v; }},true);
+        toggleRow(c,"Compact rows","Smaller text and tighter spacing",prefRowCompact,
+            new BoolSetter(){ public void set(boolean v){ prefRowCompact=v; }},true);
+        content.addView(c);
+        content.addView(sectionTitle("Preview"));
+        LinearLayout pc=card();
+        Tx sample=null;
+        for(Tx x:sortedTxs()) if(!"transfer".equals(x.type)){ sample=x; break; }
+        if(sample==null){
+            sample=new Tx(); sample.id=-1; sample.type="expense"; sample.amount=5;
+            sample.date=today(); sample.time=nowTime(); sample.note="Breakfast";
+            sample.description="Tea and paratha"; sample.person=""; sample.place="Cafe";
+            for(Category x:categories) if("expense".equals(x.type)){ sample.categoryId=x.id; break; }
+            if(!accounts.isEmpty()) sample.accountId=accounts.get(0).id;
+        }
+        final Tx shown=sample;
+        View row=txRow(shown);
+        row.setOnClickListener(null); row.setOnLongClickListener(null);
+        pc.addView(row);
+        content.addView(pc);
+    }
+    void showSettingsReorder(){
+        content.addView(settingsHeader("Reorder accounts",true));
+        LinearLayout c=card();
+        c.addView(tv("Account order",15,true,cText));
+        c.addView(tv("Used in the Accounts tab, Home overview and entry chips.",12,false,cMuted));
+        addSpacer(c,8);
+        for(int i=0;i<accounts.size();i++){
+            final int idx=i;
+            final Account acc=accounts.get(i);
+            LinearLayout r=hRow(); r.setPadding(0,dp(6),0,dp(6));
+            r.addView(accountAvatar(acc));
+            LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
+            mid.addView(tv(acc.name+" ("+acc.currency+")",15,true,cText));
+            mid.addView(tv(money(acc.currency,accountBalance(acc)),12,false,cMuted));
+            r.addView(mid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
+            Button up=btn("\u2191",cInput,cText); up.setTextSize(16);
+            up.setPadding(dp(14),dp(6),dp(14),dp(6));
+            up.setContentDescription("Move "+acc.name+" up");
+            up.setEnabled(idx>0); if(idx==0) up.setAlpha(0.35f);
+            up.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                Account tmp=accounts.get(idx-1);
+                accounts.set(idx-1,accounts.get(idx)); accounts.set(idx,tmp);
+                save(); show(screen); }});
+            r.addView(up);
+            Button down=btn("\u2193",cInput,cText); down.setTextSize(16);
+            down.setPadding(dp(14),dp(6),dp(14),dp(6));
+            down.setContentDescription("Move "+acc.name+" down");
+            down.setEnabled(idx<accounts.size()-1);
+            if(idx>=accounts.size()-1) down.setAlpha(0.35f);
+            down.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+                Account tmp=accounts.get(idx+1);
+                accounts.set(idx+1,accounts.get(idx)); accounts.set(idx,tmp);
+                save(); show(screen); }});
+            LinearLayout.LayoutParams dlp=new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+            dlp.setMargins(dp(8),0,0,0); down.setLayoutParams(dlp);
+            r.addView(down);
+            c.addView(r);
+        }
+        content.addView(c);
+    }
+    void manageLink(LinearLayout group,String glyph,int color,String title,String subtitle,
+                    final String target,boolean last){
+        hubRow(group,glyph,color,title,subtitle,"__link__",last);
+        // rewire the row just added to open a top-level screen
+        View row=group.getChildAt(group.getChildCount()-(last?1:2));
+        row.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
+            screen=target; show(screen); }});
+    }
+    void showSettingsManage(){
+        content.addView(settingsHeader("Manage",true));
+        LinearLayout g=settingsGroup();
+        manageLink(g,"\u25a3",0xFF7048E8,"Budgets","Monthly and weekly category limits","Budgets",false);
+        manageLink(g,"\u25ce",0xFF1E9E57,"Savings goals","House fund and other targets","Goals",false);
+        manageLink(g,"\u25a6",0xFFF08C00,"Templates","One-tap frequent entries","Templates",false);
+        manageLink(g,"\u21c4",0xFF1098AD,"Loans","Money lent and borrowed","Loans",true);
+        content.addView(g);
 
         LinearLayout accCard=card(); accCard.addView(tv("Accounts & opening balances",16,true,cText)); addSpacer(accCard,6);
         for(final Account a:accounts){
             LinearLayout r=hRow(); r.addView(accountAvatar(a));
             LinearLayout mid=new LinearLayout(this); mid.setOrientation(LinearLayout.VERTICAL);
             mid.addView(tv(accEmoji(a)+"  "+a.name+" ("+a.currency+")",15,true,cText));
-            mid.addView(tv("Opening "+money(a.currency,a.opening)+" · Balance "+money(a.currency,accountBalance(a)),12,false,cMuted));
+            mid.addView(tv("Opening "+money(a.currency,a.opening)+" \u00b7 Balance "+money(a.currency,accountBalance(a)),12,false,cMuted));
             r.addView(mid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
             Button adjust=btn("Adjust",cPeach,cBrown); adjust.setTextSize(12);
             adjust.setPadding(dp(8),dp(6),dp(8),dp(6));
@@ -3721,7 +4290,8 @@ public class MainActivity extends Activity {
             for(final Category c:categories) if(type.equals(c.type)){
                 LinearLayout r=hRow();
                 TextView tile=categoryAvatar(c);
-                tile.setLayoutParams(lpM(dp(38),dp(38),0,2,10,2));
+                int tsz=Math.min(iconTileDp(),42);
+                tile.setLayoutParams(lpM(dp(tsz),dp(tsz),0,2,10,2));
                 tile.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){
                     showEmojiPicker(catEmoji(c),new EmojiPick(){ public void picked(String em){
                         c.emoji=em; save(); show(screen); }}); }});
@@ -3743,6 +4313,39 @@ public class MainActivity extends Activity {
         Button addCat=btn("+ Add category",cAccent,cOnAccent);
         addCat.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ showCategoryDialog();} });
         catCard.addView(addCat); content.addView(catCard);
+    }
+    void showSettingsData(){
+        content.addView(settingsHeader("Data & Backup",true));
+        LinearLayout bk=card(); bk.addView(tv("Backup & restore",16,true,cText));
+        int receiptCount=0; long receiptBytes=0;
+        for(Tx x:txs) if(x.receipt!=null&&x.receipt.length()>0){
+            File rf=receiptFile(x.receipt);
+            if(rf!=null&&rf.exists()){ receiptCount++; receiptBytes+=rf.length(); }
+        }
+        bk.addView(tv("One backup file holds everything: entries, accounts, categories, budgets, goals, templates, loans, exchange rate, settings, your name, photo"
+            +(receiptCount>0?" and "+receiptCount+" receipt photo"+(receiptCount==1?"":"s")
+                +" ("+String.format(Locale.US,"%.1f",receiptBytes/1048576.0)+" MB)":"")
+            +". Keep a copy somewhere safe (Downloads, Drive, WhatsApp to yourself). Restore replaces all current data."
+            +(Logic.backupDue(lastBackupAt,System.currentTimeMillis())
+                ?"\n\n\u23f0 "+(lastBackupAt<=0?"No backup exported yet.":"Last backup was over a week ago."):""),
+            13,false,cMuted));
+        addSpacer(bk,8);
+        Button bkDl=btn("Save backup to Downloads",cAccent,cOnAccent);
+        bkDl.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ saveBackupDownloads();} });
+        bk.addView(bkDl); addSpacer(bk,8);
+        Button bkShare=btn("Share backup file",cInput,cText);
+        bkShare.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ shareBackup();} });
+        bk.addView(bkShare); addSpacer(bk,8);
+        Button bkRestore=btn("Restore from backup file",cInput,cSaving);
+        bkRestore.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ startRestorePicker();} });
+        bk.addView(bkRestore); addSpacer(bk,10);
+        bk.addView(tv("Import from Paisa (CSV)",15,true,cText));
+        bk.addView(tv("Export a CSV from Paisa, then choose it here. Duplicates are skipped automatically, so importing the same file twice is safe \u2014 re-importing after an update only adds what was missing, including transfers.",13,false,cMuted));
+        addSpacer(bk,8);
+        Button bkImport=btn("Import from Paisa (CSV)",cAccent,cOnAccent);
+        bkImport.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ startImportPicker();} });
+        bk.addView(bkImport);
+        content.addView(bk);
 
         LinearLayout exp=card(); exp.addView(tv("Export CSV",16,true,cText));
         exp.addView(tv("A spreadsheet of all entries, for viewing in Excel/Sheets. For a full backup you can restore later, use Backup & restore above.",13,false,cMuted));
@@ -3753,16 +4356,27 @@ public class MainActivity extends Activity {
         Button dl=btn("Save CSV to Downloads",cInput,cText);
         dl.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ saveCsvDownloads();} });
         exp.addView(dl); content.addView(exp);
-
-        // ---- About ----
-        content.addView(sectionTitle("About"));
+    }
+    void showSettingsPrivacy(){
+        content.addView(settingsHeader("Privacy",true));
+        LinearLayout c=card();
+        toggleRow(c,"Hide amounts","Mask every amount in the app with \u2022\u2022\u2022\u2022",
+            hideAmounts,new BoolSetter(){ public void set(boolean v){ hideAmounts=v; }},false);
+        addSpacer(c,6);
+        c.addView(tv("Hisaab Tracker works fully offline. No account, no ads, no tracking \u2014 "
+            +"your entries, photo and receipts stay on this phone unless you export a backup yourself.",
+            13,false,cMuted));
+        content.addView(c);
+    }
+    void showSettingsAbout(){
+        content.addView(settingsHeader("About",true));
         LinearLayout about=card();
         LinearLayout aboutHead=hRow();
         aboutHead.addView(logoView(64));
         LinearLayout aboutMid=new LinearLayout(this); aboutMid.setOrientation(LinearLayout.VERTICAL);
         aboutMid.addView(tv("Hisaab Tracker",22,true,cText));
-        aboutMid.addView(tv("Version 2.6 (build 10)",13,true,cAccent));
-        aboutMid.addView(tv("Built 11 December 2026",13,false,cMuted));
+        aboutMid.addView(tv("Version 2.7 (build 11)",13,true,cAccent));
+        aboutMid.addView(tv("Built 12 December 2026",13,false,cMuted));
         aboutHead.addView(aboutMid,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1f));
         about.addView(aboutHead); addSpacer(about,10);
         about.addView(tv("Created with Muse \u2014 your personal AI agent \uD83D\uDE00",15,true,cText));
@@ -3771,6 +4385,9 @@ public class MainActivity extends Activity {
         addSpacer(about,10);
         about.addView(tv("How totals work",14,true,cText)); addSpacer(about,4);
         about.addView(tv("Spendable balance = opening balance + income \u2212 expenses \u2212 savings set aside \u00b1 transfers.\nSavings are counted in Saved totals and in goal progress, and deducted from spendable balance so the same money is never counted twice. Transfers and balance adjustments change account balances only \u2014 never income or spending totals.",13,false,cMuted));
+        addSpacer(about,10);
+        about.addView(tv("Acknowledgements",14,true,cText)); addSpacer(about,4);
+        about.addView(tv("Inspired by the Paisa expense tracker's user experience. Hisaab Tracker is an independent app with original code and design, and is not affiliated with or endorsed by Paisa or its developer.",13,false,cMuted));
         addSpacer(about,10);
         about.addView(tv("Package com.mohammad.hisaabtracker \u00b7 No account, no ads, no tracking.",11,false,cMuted));
         content.addView(about);
@@ -4027,7 +4644,7 @@ public class MainActivity extends Activity {
         JSONObject root = new JSONObject();
         root.put("format", "hisaab-tracker-backup");
         root.put("formatVersion", 4);
-        root.put("appVersion", "2.6");
+        root.put("appVersion", "2.7");
         root.put("createdAt", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(new Date()));
         root.put("data", buildDataJson());
         File pf = photoFile();
@@ -4202,6 +4819,7 @@ public class MainActivity extends Activity {
             loadProfilePhoto();
             safetyData.delete(); safetyPhoto.delete();
             deleteDirRecursive(safetyReceipts);
+            settingsSection = null;
             screen = "Home"; show(screen);
             toast("Backup restored — " + sn.txs.size() + " entries");
         } catch (Exception e) {

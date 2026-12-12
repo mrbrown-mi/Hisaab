@@ -5,6 +5,8 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 import java.util.Set;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Pure, JVM-testable arithmetic for loans, streaks, backup reminders and emoji defaults. */
 public class Logic {
@@ -185,4 +187,74 @@ public class Logic {
             return f.format(d);
         } catch (Exception e) { return date; }
     }
+
+    // ---------- v2.7 settings preferences (pure helpers) ----------
+    /** Canonical bottom-nav order: Home first, then the user's saved order of
+     *  Accounts/Reports/Search, repairing missing/duplicate/unknown entries. */
+    public static List<String> normalizeNavOrder(String saved) {
+        String[] movable = {"Accounts", "Reports", "Search"};
+        ArrayList<String> out = new ArrayList<String>();
+        out.add("Home");
+        if (saved != null) {
+            for (String part : saved.split(",")) {
+                String v = part.trim();
+                for (String m : movable)
+                    if (m.equals(v) && !out.contains(v)) out.add(v);
+            }
+        }
+        for (String m : movable) if (!out.contains(m)) out.add(m);
+        return out;
+    }
+    public static String navOrderCsv(List<String> order) {
+        StringBuilder sb = new StringBuilder();
+        for (String v : order) {
+            if ("Home".equals(v)) continue;
+            if (sb.length() > 0) sb.append(',');
+            sb.append(v);
+        }
+        return sb.toString();
+    }
+    /** Move one movable nav destination up/down; Home stays first. Returns new csv. */
+    public static String moveNavItem(String saved, String item, int delta) {
+        List<String> order = normalizeNavOrder(saved);
+        int i = order.indexOf(item);
+        int j = i + delta;
+        if (i < 1 || j < 1 || j >= order.size()) return navOrderCsv(order);
+        order.set(i, order.get(j));
+        order.set(j, item);
+        return navOrderCsv(order);
+    }
+    /** Valid choice or fallback (preference migration / old backups). */
+    public static String choiceOr(String value, String fallback, String... allowed) {
+        if (value != null) for (String a : allowed) if (a.equals(value)) return value;
+        return fallback;
+    }
+    /** Date display pattern for a format preference. */
+    public static String datePattern(String pref, boolean withWeekday) {
+        String base;
+        if ("mdy".equals(pref)) base = "MMM d, yyyy";
+        else if ("slash".equals(pref)) base = "dd/MM/yyyy";
+        else base = "d MMM yyyy";
+        return withWeekday ? "EEE, " + base : base;
+    }
+    public static String shortDatePattern(String pref) {
+        if ("mdy".equals(pref)) return "MMM d";
+        if ("slash".equals(pref)) return "dd/MM";
+        return "d MMM";
+    }
+    public static String formatDatePref(String isoDate, String pref, boolean withWeekday) {
+        try {
+            Date d = new SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(isoDate);
+            return new SimpleDateFormat(datePattern(pref, withWeekday), Locale.US).format(d);
+        } catch (Exception e) { return isoDate; }
+    }
+    /** Amount text honoring the decimals preference (no currency symbol). */
+    public static String formatAmount(double v, boolean decimals) {
+        return String.format(Locale.US, decimals ? "%,.2f" : "%,.0f", v);
+    }
+    /** Home overview card keys in display order. */
+    public static final String[] HOME_CARDS = {
+        "accounts","categories","week","last30","budgets","goals",
+        "templates","people","places","loans","habits"
+    };
 }

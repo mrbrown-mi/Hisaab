@@ -264,6 +264,35 @@ public class CsvImporterTest {
         }
         check("quotes: picker never repeats, in range", quoteOk);
 
+
+        // v2.7 settings preferences: defaults / migration helpers
+        check("nav: default order", Logic.normalizeNavOrder(null).toString()
+            .equals("[Home, Accounts, Reports, Search]"));
+        check("nav: saved order kept", Logic.normalizeNavOrder("Search,Accounts,Reports").toString()
+            .equals("[Home, Search, Accounts, Reports]"));
+        check("nav: junk repaired", Logic.normalizeNavOrder("Home,Search,Search,Bogus").toString()
+            .equals("[Home, Search, Accounts, Reports]"));
+        check("nav: move up", "Reports,Accounts,Search".equals(
+            Logic.moveNavItem("Accounts,Reports,Search", "Reports", -1)));
+        check("nav: move down", "Accounts,Search,Reports".equals(
+            Logic.moveNavItem("Accounts,Reports,Search", "Reports", 1)));
+        check("nav: first movable cannot pass Home", "Accounts,Reports,Search".equals(
+            Logic.moveNavItem("Accounts,Reports,Search", "Accounts", -1)));
+        check("nav: last cannot move down", "Accounts,Reports,Search".equals(
+            Logic.moveNavItem("Accounts,Reports,Search", "Search", 1)));
+        check("pref: choice valid", "teal".equals(Logic.choiceOr("teal", "peach", "peach", "teal")));
+        check("pref: choice fallback on junk", "dmy".equals(Logic.choiceOr("junk", "dmy", "dmy", "mdy")));
+        check("pref: choice fallback on null", "expense".equals(Logic.choiceOr(null, "expense", "expense", "income")));
+        check("date: dmy", "11 Dec 2026".equals(Logic.formatDatePref("2026-12-11", "dmy", false)));
+        check("date: mdy", "Dec 11, 2026".equals(Logic.formatDatePref("2026-12-11", "mdy", false)));
+        check("date: slash", "11/12/2026".equals(Logic.formatDatePref("2026-12-11", "slash", false)));
+        check("date: weekday dmy", Logic.formatDatePref("2026-12-11", "dmy", true).endsWith("11 Dec 2026"));
+        check("date: invalid passthrough", "nope".equals(Logic.formatDatePref("nope", "dmy", false)));
+        check("amount: decimals on", "394.00".equals(Logic.formatAmount(394, true)));
+        check("amount: decimals off", "394".equals(Logic.formatAmount(394.4, false)));
+        check("amount: thousands", "1,234.50".equals(Logic.formatAmount(1234.5, true)));
+        check("home cards: 11 keys", Logic.HOME_CARDS.length == 11);
+
         System.out.println("---- " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

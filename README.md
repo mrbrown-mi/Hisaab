@@ -125,12 +125,21 @@ Home greeting is time-of-day based (05-11 morning, 12-16 afternoon,
 original/proverb lines in Logic.QUOTES; new each cold start avoiding the
 last shown, tap quote for another with fade). Tests: 110 JVM checks.
 
-## GitHub note
-
-Binary icon/logo assets are stored base64-encoded in `assets-base64/` and are
-restored automatically by `build.sh` (or run `sh restore-assets.sh` manually).
-The signing keystore is intentionally not in this repository; `build.sh`
-generates a fresh one under `private/` on first build.
+v2.7 (versionCode 11, built 12 December 2026): Settings reorganized into a
+hub (profile card + grouped pastel-icon rows) with titled sub-screens:
+Customize (theme, accent, greeting quote), Currency & Formats (main
+currency, exchange rate, decimals, date format), Entry & Suggestions
+(name suggestions from history with category/account autofill, default
+entry type, calculator keypad default), Navigation bar (reorder
+Accounts/Reports/Search, labels on/off), Home Screen (which overview
+cards appear), Profile shortcuts, Icons & Visuals (emoji tile shape
+rounded/square/circle and size), Transaction Row Layout (time/account/
+category/person-place/description toggles, compact rows, live preview),
+Reorder accounts, Manage (budgets/goals/templates/loans links plus
+accounts & categories management), Data & Backup, Privacy, About (with
+Paisa acknowledgements). All preferences persist in the data JSON
+"settings" object, are included in backup/restore, and default to the
+previous behaviour for old backups. Tests: 129 JVM checks.
 
 ## Acknowledgements
 
@@ -140,4 +149,6 @@ endorsed by Paisa or its developer.
 
 ## Built with Muse
 
-Hisaab Tracker was designed and built with **Muse**, from the first expense-tracker idea through the SAR + BDT design, receipt attachments, and this release.
+Hisaab Tracker was designed and built with **Muse**, Mohammad's personal AI
+agent — from the first expense-tracker idea through the SAR + BDT design,
+Paisa CSV import, receipt attachments, and this release.
