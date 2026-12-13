@@ -20,4 +20,132 @@
     <style name="AppDialogThemeDark" parent="android:Theme.Material.Dialog.Alert">
         <item name="android:windowAnimationStyle">@style/DialogAnimation</item>
     </style>
+    <style name="PickerPeachLight" parent="@style/AppDialogThemeLight">
+        <item name="android:colorAccent">#8A4B2A</item>
+        <item name="android:colorControlActivated">#8A4B2A</item>
+        <item name="android:windowBackground">#FFF6EE</item>
+        <item name="android:textColorPrimary">#3B2318</item>
+        <item name="android:datePickerDialogTheme">@style/PickerPeachLight</item>
+        <item name="android:timePickerDialogTheme">@style/PickerPeachLight</item>
+    </style>
+    <style name="PickerPeachDark" parent="@style/AppDialogThemeDark">
+        <item name="android:colorAccent">#E8A87C</item>
+        <item name="android:colorControlActivated">#E8A87C</item>
+        <item name="android:windowBackground">#1D1410</item>
+        <item name="android:textColorPrimary">#F7E8DC</item>
+        <item name="android:datePickerDialogTheme">@style/PickerPeachDark</item>
+        <item name="android:timePickerDialogTheme">@style/PickerPeachDark</item>
+    </style>
+    <style name="PickerTealLight" parent="@style/AppDialogThemeLight">
+        <item name="android:colorAccent">#0B7285</item>
+        <item name="android:colorControlActivated">#0B7285</item>
+        <item name="android:windowBackground">#F0FAF8</item>
+        <item name="android:textColorPrimary">#0B2E2A</item>
+        <item name="android:datePickerDialogTheme">@style/PickerTealLight</item>
+        <item name="android:timePickerDialogTheme">@style/PickerTealLight</item>
+    </style>
+    <style name="PickerTealDark" parent="@style/AppDialogThemeDark">
+        <item name="android:colorAccent">#63E6BE</item>
+        <item name="android:colorControlActivated">#63E6BE</item>
+        <item name="android:windowBackground">#0C1F1D</item>
+        <item name="android:textColorPrimary">#E2F4F0</item>
+        <item name="android:datePickerDialogTheme">@style/PickerTealDark</item>
+        <item name="android:timePickerDialogTheme">@style/PickerTealDark</item>
+    </style>
+    <style name="PickerMidnightLight" parent="@style/AppDialogThemeLight">
+        <item name="android:colorAccent">#2B3A67</item>
+        <item name="android:colorControlActivated">#2B3A67</item>
+        <item name="android:windowBackground">#F2F4FA</item>
+        <item name="android:textColorPrimary">#141B33</item>
+        <item name="android:datePickerDialogTheme">@style/PickerMidnightLight</item>
+        <item name="android:timePickerDialogTheme">@style/PickerMidnightLight</item>
+    </style>
+    <style name="PickerMidnightDark" parent="@style/AppDialogThemeDark">
+        <item name="android:colorAccent">#91A7FF</item>
+        <item name="android:colorControlActivated">#91A7FF</item>
+        <item name="android:windowBackground">#0A0F22</item>
+        <item name="android:textColorPrimary">#E6EBFA</item>
+        <item name="android:datePickerDialogTheme">@style/PickerMidnightDark</item>
+        <item name="android:timePickerDialogTheme">@style/PickerMidnightDark</item>
+    </style>
+    <style name="PickerRoseLight" parent="@style/AppDialogThemeLight">
+        <item name="android:colorAccent">#C2255C</item>
+        <item name="android:colorControlActivated">#C2255C</item>
+        <item name="android:windowBackground">#FFF4F6</item>
+        <item name="android:textColorPrimary">#3D1520</item>
+        <item name="android:datePickerDialogTheme">@style/PickerRoseLight</item>
+        <item name="android:timePickerDialogTheme">@style/PickerRoseLight</item>
+    </style>
+    <style name="PickerRoseDark" parent="@style/AppDialogThemeDark">
+        <item name="android:colorAccent">#F783AC</item>
+        <item name="android:colorControlActivated">#F783AC</item>
+        <item name="android:windowBackground">#221016</item>
+        <item name="android:textColorPrimary">#FBE7EC</item>
+        <item name="android:datePickerDialogTheme">@style/PickerRoseDark</item>
+        <item name="android:timePickerDialogTheme">@style/PickerRoseDark</item>
+    </style>
+    <style name="PickerForestLight" parent="@style/AppDialogThemeLight">
+        <item name="android:colorAccent">#2B7A3D</item>
+        <item name="android:colorControlActivated">#2B7A3D</item>
+        <item name="android:windowBackground">#F3F8F0</item>
+        <item name="android:textColorPrimary">#17301B</item>
+        <item name="android:datePickerDialogTheme">@style/PickerForestLight</item>
+        <item name="android:timePickerDialogTheme">@style/PickerForestLight</item>
+    </style>
+    <style name="PickerForestDark" parent="@style/AppDialogThemeDark">
+        <item name="android:colorAccent">#69DB7C</item>
+        <item name="android:colorControlActivated">#69DB7C</item>
+        <item name="android:windowBackground">#0E1F12</item>
+        <item name="android:textColorPrimary">#E4F2E2</item>
+        <item name="android:datePickerDialogTheme">@style/PickerForestDark</item>
+        <item name="android:timePickerDialogTheme">@style/PickerForestDark</item>
+    </style>
+    <style name="PickerRoyalLight" parent="@style/AppDialogThemeLight">
+        <item name="android:colorAccent">#3B5BDB</item>
+        <item name="android:colorControlActivated">#3B5BDB</item>
+        <item name="android:windowBackground">#F2F5FF</item>
+        <item name="android:textColorPrimary">#16235C</item>
+        <item name="android:datePickerDialogTheme">@style/PickerRoyalLight</item>
+        <item name="android:timePickerDialogTheme">@style/PickerRoyalLight</item>
+    </style>
+    <style name="PickerRoyalDark" parent="@style/AppDialogThemeDark">
+        <item name="android:colorAccent">#91A7FF</item>
+        <item name="android:colorControlActivated">#91A7FF</item>
+        <item name="android:windowBackground">#0D1330</item>
+        <item name="android:textColorPrimary">#E6EBFF</item>
+        <item name="android:datePickerDialogTheme">@style/PickerRoyalDark</item>
+        <item name="android:timePickerDialogTheme">@style/PickerRoyalDark</item>
+    </style>
+    <style name="PickerSandLight" parent="@style/AppDialogThemeLight">
+        <item name="android:colorAccent">#9A7B1E</item>
+        <item name="android:colorControlActivated">#9A7B1E</item>
+        <item name="android:windowBackground">#FAF6EC</item>
+        <item name="android:textColorPrimary">#3A2E18</item>
+        <item name="android:datePickerDialogTheme">@style/PickerSandLight</item>
+        <item name="android:timePickerDialogTheme">@style/PickerSandLight</item>
+    </style>
+    <style name="PickerSandDark" parent="@style/AppDialogThemeDark">
+        <item name="android:colorAccent">#E8C86A</item>
+        <item name="android:colorControlActivated">#E8C86A</item>
+        <item name="android:windowBackground">#211B0E</item>
+        <item name="android:textColorPrimary">#F7EFDA</item>
+        <item name="android:datePickerDialogTheme">@style/PickerSandDark</item>
+        <item name="android:timePickerDialogTheme">@style/PickerSandDark</item>
+    </style>
+    <style name="PickerLavenderLight" parent="@style/AppDialogThemeLight">
+        <item name="android:colorAccent">#7048E8</item>
+        <item name="android:colorControlActivated">#7048E8</item>
+        <item name="android:windowBackground">#F7F3FF</item>
+        <item name="android:textColorPrimary">#2B1A5E</item>
+        <item name="android:datePickerDialogTheme">@style/PickerLavenderLight</item>
+        <item name="android:timePickerDialogTheme">@style/PickerLavenderLight</item>
+    </style>
+    <style name="PickerLavenderDark" parent="@style/AppDialogThemeDark">
+        <item name="android:colorAccent">#B197FC</item>
+        <item name="android:colorControlActivated">#B197FC</item>
+        <item name="android:windowBackground">#191231</item>
+        <item name="android:textColorPrimary">#EEE8FF</item>
+        <item name="android:datePickerDialogTheme">@style/PickerLavenderDark</item>
+        <item name="android:timePickerDialogTheme">@style/PickerLavenderDark</item>
+    </style>
 </resources>

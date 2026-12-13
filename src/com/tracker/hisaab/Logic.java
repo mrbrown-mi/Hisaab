@@ -371,4 +371,221 @@ public class Logic {
         "accounts","categories","week","last30","budgets","goals",
         "templates","people","places","loans","habits"
     };
+
+    // ---------- v3.3 categories / icons / themes ----------
+    /** Fresh-install default categories only. Restored/existing categories are
+     *  NEVER mapped, merged or renamed (v3.3 critical rule). */
+    public static final String[] DEFAULT_CATEGORIES = {
+        "Bills","Rent","Travel","Food","Transport","Shopping","Entertainment",
+        "Health","Education","Utilities","Housing","Groceries","Others",
+        "Salary","Business","Gifts","Investments","Savings"
+    };
+    public static String defaultCategoryType(String name){
+        if(name==null) return "expense";
+        String n=name.trim();
+        if(n.equalsIgnoreCase("Salary")||n.equalsIgnoreCase("Business")
+                ||n.equalsIgnoreCase("Gifts")||n.equalsIgnoreCase("Investments")) return "income";
+        if(n.equalsIgnoreCase("Savings")) return "saving";
+        return "expense";
+    }
+    public static String categorySlug(String name){
+        return name==null?"misc":name.toLowerCase(Locale.US).replaceAll("[^a-z0-9]+","_").replaceAll("^_+|_+$","");
+    }
+    public static boolean isDefaultCategory(String name){
+        if(name==null) return false;
+        for(String c:DEFAULT_CATEGORIES) if(c.equalsIgnoreCase(name.trim())) return true;
+        return false;
+    }
+    /** v3.3: categories are preserved exactly; there is no mapping any more. */
+    public static String mapOldCategory(String name,String type){ return null; }
+
+    /** Category icon library: slug, label, glyph, pastel bg, ink.
+     *  Stored in Category.emoji as "icon:<slug>" (backup-compatible). */
+    public static final String[][] ICON_LIBRARY = {
+        {"bills","Bills","\u25A4","#D6EAF8","#1B3A5C"},
+        {"rent","Rent","\u2302","#E4DEF7","#3B2A6B"},
+        {"travel","Travel","\u2708","#C8F2EC","#0B4F45"},
+        {"food","Food","\uD83C\uDF74","#FBDCE0","#6E1F2A"},
+        {"transport","Transport","\uD83D\uDE97","#D3F2D8","#14532D"},
+        {"shopping","Shopping","\uD83D\uDECD","#D6EAF8","#1B3A5C"},
+        {"entertainment","Entertainment","\uD83C\uDFAE","#E4DEF7","#3B2A6B"},
+        {"health","Health","\u271A","#C8F2EC","#0B4F45"},
+        {"education","Education","\uD83C\uDF93","#FDEBC8","#6B4A08"},
+        {"utilities","Utilities","\uD83D\uDCA1","#FDEBC8","#6B4A08"},
+        {"housing","Housing","\u2302","#FBDCE0","#6E1F2A"},
+        {"groceries","Groceries","\uD83D\uDED2","#FBE3D3","#7A3B12"},
+        {"others","Others","\u24D8","#FBE3D3","#7A3B12"},
+        {"salary","Salary","\uD83C\uDFE6","#C8F2EC","#0B4F45"},
+        {"business","Business","\uD83D\uDCBC","#D3F2D8","#14532D"},
+        {"gifts","Gifts","\uD83C\uDF81","#E4DEF7","#3B2A6B"},
+        {"investments","Investments","\uD83D\uDCC8","#D6EAF8","#1B3A5C"},
+        {"savings","Savings","\uD83D\uDC37","#FBDCE0","#6E1F2A"},
+        {"coffee","Coffee","\u2615","#EFE0D0","#5C3A21"},
+        {"dining","Dining","\uD83C\uDF7D","#FBE3D3","#7A3B12"},
+        {"fuel","Fuel","\u26FD","#FDEBC8","#6B4A08"},
+        {"car","Car","\uD83D\uDE99","#DCE6F2","#243A56"},
+        {"transit","Transit","\uD83D\uDE8C","#C8F2EC","#0B4F45"},
+        {"parking","Parking","P","#D6EAF8","#1B3A5C"},
+        {"medical","Medical","\uD83E\uDE7A","#C8F2EC","#0B4F45"},
+        {"pharmacy","Pharmacy","\uD83D\uDC8A","#FBDCE0","#6E1F2A"},
+        {"fitness","Fitness","\uD83C\uDFCB","#FBE3D3","#7A3B12"},
+        {"hotel","Hotel","\uD83D\uDECF","#FDEBC8","#6B4A08"},
+        {"phone","Phone","\uD83D\uDCF1","#E4DEF7","#3B2A6B"},
+        {"internet","Internet","\uD83C\uDF10","#D6EAF8","#1B3A5C"},
+        {"water","Water","\uD83D\uDCA7","#D6EAF8","#1B3A5C"},
+        {"electric","Electric","\u26A1","#FDEBC8","#6B4A08"},
+        {"childcare","Childcare","\uD83D\uDC76","#FBE3D3","#7A3B12"},
+        {"pets","Pets","\uD83D\uDC3E","#EFE0D0","#5C3A21"},
+        {"clothing","Clothing","\uD83D\uDC55","#E4DEF7","#3B2A6B"},
+        {"personal_care","Personal Care","\u2702","#FBDCE0","#6E1F2A"},
+        {"streaming","Streaming","\u25B6","#E4DEF7","#3B2A6B"},
+        {"insurance","Insurance","\uD83D\uDEE1","#C8F2EC","#0B4F45"},
+        {"taxes","Taxes","\uD83E\uDDFE","#C8F2EC","#0B4F45"},
+        {"family","Family","\uD83D\uDC6A","#FBE3D3","#7A3B12"},
+        {"remittance","Remittance","\uD83D\uDCB8","#D3F2D8","#14532D"},
+        {"charity","Charity","\u2764","#FBDCE0","#6E1F2A"},
+        {"books","Books","\uD83D\uDCDA","#D6EAF8","#1B3A5C"},
+        {"music","Music","\u266B","#E4DEF7","#3B2A6B"},
+        {"movies","Movies","\uD83C\uDFAC","#E4DEF7","#3B2A6B"},
+        {"sports","Sports","\u26BD","#D3F2D8","#14532D"},
+        {"beauty","Beauty","\uD83D\uDC84","#FBDCE0","#6E1F2A"},
+        {"home_repair","Home Repair","\uD83D\uDD27","#EFE0D0","#5C3A21"},
+        {"garden","Garden","\uD83C\uDF3F","#D3F2D8","#14532D"},
+        {"bank","Bank","\uD83C\uDFE6","#D6EAF8","#1B3A5C"},
+        {"card","Card","\uD83D\uDCB3","#DCE6F2","#243A56"},
+        {"cash","Cash","\uD83D\uDCB5","#D3F2D8","#14532D"},
+        {"wallet","Wallet","\uD83D\uDC5B","#EFE0D0","#5C3A21"},
+        {"loan","Loan","\u21C4","#FDEBC8","#6B4A08"},
+        {"flight","Flight","\u2708","#D6EAF8","#1B3A5C"},
+        {"ticket","Ticket","\uD83C\uDF9F","#FBE3D3","#7A3B12"},
+        {"birthday","Birthday","\uD83C\uDF82","#FBDCE0","#6E1F2A"},
+        {"wedding","Wedding","\uD83D\uDC8D","#E4DEF7","#3B2A6B"},
+        {"baby","Baby","\uD83C\uDF7C","#D6EAF8","#1B3A5C"},
+        {"school","School","\uD83C\uDFEB","#FDEBC8","#6B4A08"},
+        {"work","Work","\uD83D\uDCBB","#DCE6F2","#243A56"},
+        {"tools","Tools","\uD83E\uDDF0","#EFE0D0","#5C3A21"},
+        {"cleaning","Cleaning","\uD83E\uDDF9","#C8F2EC","#0B4F45"},
+        {"laundry","Laundry","\uD83E\uDDFA","#D6EAF8","#1B3A5C"},
+        {"furniture","Furniture","\uD83D\uDECB","#EFE0D0","#5C3A21"},
+        {"electronics","Electronics","\uD83D\uDCF7","#DCE6F2","#243A56"},
+        {"misc","Misc","\uD83D\uDCE6","#E8E4DE","#4A4238"}
+    };
+    public static String[] iconEntry(String slug){
+        if(slug==null) return null;
+        for(String[] e:ICON_LIBRARY) if(e[0].equals(slug)) return e;
+        return null;
+    }
+    public static boolean isLibraryIcon(String slug){ return iconEntry(slug)!=null; }
+    public static String iconGlyph(String slug){
+        String[] e=iconEntry(slug); return e==null?"\uD83C\uDFF7":e[2];
+    }
+    public static int iconBg(String slug){
+        String[] e=iconEntry(slug);
+        try{ return (int)Long.parseLong((e==null?"#E8E4DE":e[3]).substring(1),16)|0xFF000000; }
+        catch(Exception ex){ return 0xFFE8E4DE; }
+    }
+    public static int iconInk(String slug){
+        String[] e=iconEntry(slug);
+        try{ return (int)Long.parseLong((e==null?"#4A4238":e[4]).substring(1),16)|0xFF000000; }
+        catch(Exception ex){ return 0xFF4A4238; }
+    }
+
+    /** Full-app themes (stored in accentPref for backup compatibility). */
+    public static final String[][] THEMES = {
+        {"peach","Peach"},{"teal","Teal"},{"midnight","Midnight"},{"rose","Rose"},
+        {"forest","Forest"},{"royal","Royal"},{"sand","Sand"},{"lavender","Lavender"}
+    };
+    public static String normalizeTheme(String saved){
+        if(saved!=null){
+            String v=saved.trim().toLowerCase(Locale.US);
+            if("blue".equals(v)) return "royal";
+            if("purple".equals(v)) return "lavender";
+            for(String[] t:THEMES) if(t[0].equals(v)) return v;
+        }
+        return "peach";
+    }
+    public static final String[] ACCOUNT_VIEWS =
+        {"carousel","grid","compact","grouped","stacked"};
+    public static String normalizeAccountView(String saved){
+        if(saved!=null) for(String v:ACCOUNT_VIEWS)
+            if(v.equals(saved.trim().toLowerCase(Locale.US))) return v;
+        return "stacked";
+    }
+    /** Exchange-rate rows shown in Settings: only the chosen dual pair. */
+    public static java.util.List<String> visibleRateCurrencies(
+            String mode,String main,String second){
+        ArrayList<String> out=new ArrayList<String>();
+        if("dual".equals(mode)&&main!=null&&second!=null
+                &&!second.equals(main)) out.add(second);
+        return out;
+    }
+    /** Split parts valid: >=2, each >0, sum equals original within a cent. */
+    public static boolean splitValid(double original,double[] parts){
+        if(parts==null||parts.length<2||original<=0) return false;
+        double sum=0; for(double v:parts){ if(v<=0||Double.isNaN(v)) return false; sum+=v; }
+        return Math.abs(round2(sum)-round2(original))<0.005;
+    }
+    public static double evalExpression(String expr){
+        if(expr==null) return Double.NaN;
+        String e=expr.replace(",","").replace("\u00d7","*").replace("\u00f7","/").replace("\u2212","-").trim();
+        if(e.length()==0) return Double.NaN;
+        try{
+            double result=0; char op='+'; int start=0;
+            // simple left-to-right with * / precedence via two passes is overkill;
+            // amounts are sums/products of a few terms: evaluate term by term.
+            java.util.ArrayList<Double> terms=new java.util.ArrayList<Double>();
+            java.util.ArrayList<Character> ops=new java.util.ArrayList<Character>();
+            int i=0; boolean neg=false;
+            if(e.charAt(0)=='-'){ neg=true; i=1; }
+            StringBuilder num=new StringBuilder();
+            for(;i<=e.length();i++){
+                char c=i<e.length()?e.charAt(i):'+';
+                if(c=='+'||c=='-'||c=='*'||c=='/'){
+                    if(num.length()==0) return Double.NaN;
+                    double v=Double.parseDouble(num.toString());
+                    terms.add(Double.valueOf(neg?-v:v)); neg=false; num.setLength(0);
+                    if(i<e.length()) ops.add(Character.valueOf(c));
+                } else if(Character.isDigit(c)||c=='.') num.append(c);
+                else if(c!=' ') return Double.NaN;
+            }
+            // * and / first
+            for(int k=0;k<ops.size();){
+                char o=ops.get(k).charValue();
+                if(o=='*'||o=='/'){
+                    double a=terms.get(k).doubleValue(), b=terms.get(k+1).doubleValue();
+                    if(o=='/'&&b==0) return Double.NaN;
+                    terms.set(k,Double.valueOf(o=='*'?a*b:a/b));
+                    terms.remove(k+1); ops.remove(k);
+                } else k++;
+            }
+            result=terms.get(0).doubleValue();
+            for(int k=0;k<ops.size();k++){
+                double b=terms.get(k+1).doubleValue();
+                result=ops.get(k).charValue()=='+'?result+b:result-b;
+            }
+            return result;
+        }catch(Exception ex){ return Double.NaN; }
+    }
+
+    /** Reports aggregation (v3.4): sums by type for one currency/date range.
+        Null-safe: unknown types, null dates/currencies and transfers ignored.
+        Returns {income, expense, saving}. */
+    public static double[] reportTotals(String[] types,double[] amounts,
+            String[] currencies,String[] dates,String currency,
+            String from,String to){
+        double[] out=new double[3];
+        if(types==null||amounts==null||currencies==null||dates==null
+                ||currency==null||from==null||to==null) return out;
+        int n=Math.min(Math.min(types.length,amounts.length),
+                Math.min(currencies.length,dates.length));
+        for(int i=0;i<n;i++){
+            if(types[i]==null||dates[i]==null||!currency.equals(currencies[i])) continue;
+            if(dates[i].compareTo(from)<0||dates[i].compareTo(to)>0) continue;
+            if(Double.isNaN(amounts[i])) continue;
+            if("income".equals(types[i])) out[0]+=amounts[i];
+            else if("expense".equals(types[i])) out[1]+=amounts[i];
+            else if("saving".equals(types[i])) out[2]+=amounts[i];
+        }
+        return out;
+    }
 }

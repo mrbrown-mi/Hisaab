@@ -343,6 +343,81 @@ public class CsvImporterTest {
         for (String q : Logic.QUOTES) quoteSet.add(q);
         check("quotes: all unique", quoteSet.size() == Logic.QUOTES.length);
 
+        // v3.3 categories: 18 fresh defaults, restore preserves exactly
+        check("cat: 18 defaults", Logic.DEFAULT_CATEGORIES.length == 18);
+        check("cat: defaults include salary", Logic.isDefaultCategory("Salary"));
+        check("cat: defaults include others", Logic.isDefaultCategory("Others"));
+        check("cat: salary income", "income".equals(Logic.defaultCategoryType("Salary")));
+        check("cat: business income", "income".equals(Logic.defaultCategoryType("Business")));
+        check("cat: gifts income", "income".equals(Logic.defaultCategoryType("Gifts")));
+        check("cat: investments income", "income".equals(Logic.defaultCategoryType("Investments")));
+        check("cat: savings saving", "saving".equals(Logic.defaultCategoryType("Savings")));
+        check("cat: food expense", "expense".equals(Logic.defaultCategoryType("Food")));
+        check("cat: slug personal", "personal_care".equals(Logic.categorySlug("Personal Care")));
+        // CRITICAL: no mapping ever - old backup categories kept exactly
+        check("cat: no map food&shopping", Logic.mapOldCategory("Food & Shopping","expense") == null);
+        check("cat: no map transport", Logic.mapOldCategory("Transport","expense") == null);
+        check("cat: no map rent", Logic.mapOldCategory("Rent","expense") == null);
+        check("cat: no map salary", Logic.mapOldCategory("Salary","income") == null);
+        check("cat: no map house fund", Logic.mapOldCategory("House Fund","saving") == null);
+        check("cat: user category kept", Logic.mapOldCategory("Zakat","expense") == null);
+        // icon library
+        check("icons: 60+", Logic.ICON_LIBRARY.length >= 60);
+        check("icons: default slugs in library", Logic.isLibraryIcon("bills")
+                && Logic.isLibraryIcon("salary") && Logic.isLibraryIcon("savings"));
+        check("icons: extra slugs", Logic.isLibraryIcon("coffee")
+                && Logic.isLibraryIcon("pets") && Logic.isLibraryIcon("taxes"));
+        check("icons: unknown slug", !Logic.isLibraryIcon("nope_nope"));
+        check("icons: glyph present", Logic.iconGlyph("food").length() > 0);
+        check("icons: bg opaque", (Logic.iconBg("food") & 0xFF000000) == 0xFF000000);
+        // themes persist/normalize
+        check("theme: 8 themes", Logic.THEMES.length == 8);
+        check("theme: keep teal", "teal".equals(Logic.normalizeTheme("teal")));
+        check("theme: blue->royal", "royal".equals(Logic.normalizeTheme("blue")));
+        check("theme: purple->lavender", "lavender".equals(Logic.normalizeTheme("purple")));
+        check("theme: unknown->peach", "peach".equals(Logic.normalizeTheme("zzz")));
+        check("theme: null->peach", "peach".equals(Logic.normalizeTheme(null)));
+        // account views persist/normalize
+        check("accounts view: carousel", "carousel".equals(Logic.normalizeAccountView("carousel")));
+        check("accounts view: grouped", "grouped".equals(Logic.normalizeAccountView("grouped")));
+        check("accounts view: unknown->stacked", "stacked".equals(Logic.normalizeAccountView("zzz")));
+        check("accounts view: null->stacked", "stacked".equals(Logic.normalizeAccountView(null)));
+        // exchange UI pair only
+        check("rates: dual pair only", Logic.visibleRateCurrencies("dual","AFN","AUD").size() == 1
+                && "AUD".equals(Logic.visibleRateCurrencies("dual","AFN","AUD").get(0)));
+        check("rates: single none", Logic.visibleRateCurrencies("single","AFN","AUD").isEmpty());
+        check("rates: same currency none", Logic.visibleRateCurrencies("dual","SAR","SAR").isEmpty());
+        check("rates: null second none", Logic.visibleRateCurrencies("dual","SAR",null).isEmpty());
+        check("split: valid", Logic.splitValid(100, new double[]{60,40}));
+        check("split: 3 parts cents", Logic.splitValid(10, new double[]{3.33,3.33,3.34}));
+        check("split: wrong total", !Logic.splitValid(100, new double[]{60,30}));
+        check("split: one part invalid", !Logic.splitValid(100, new double[]{100}));
+        check("split: zero part invalid", !Logic.splitValid(100, new double[]{100,0}));
+        check("calc: sum", Logic.evalExpression("12+8") == 20);
+        check("calc: precedence", Logic.evalExpression("2+3*4") == 14);
+        check("calc: division", Logic.evalExpression("100/4") == 25);
+        check("calc: invalid", Double.isNaN(Logic.evalExpression("12+")));
+        check("calc: div zero", Double.isNaN(Logic.evalExpression("5/0")));
+
+        // v3.4 reports aggregation (Mohammad-like SAR/BDT, old+new categories data)
+        String[] rt={"income","expense","expense","saving","transfer","expense",null,"expense"};
+        double[] ram={800,3,415,100,1722,400000,50,9};
+        String[] rc={"SAR","SAR","SAR","SAR","SAR","BDT","SAR","SAR"};
+        String[] rda={"2026-12-01","2026-12-13","2026-12-08","2026-12-05","2026-12-11","2026-12-02","2026-12-03",null};
+        double[] sar=Logic.reportTotals(rt,ram,rc,rda,"SAR","2026-12-01","2026-12-31");
+        check("reports: SAR income", sar[0]==800);
+        check("reports: SAR expense excl transfer", sar[1]==418);
+        check("reports: SAR saving", sar[2]==100);
+        check("reports: kept", sar[0]-sar[1]==382);
+        double[] bdt=Logic.reportTotals(rt,ram,rc,rda,"BDT","2026-12-01","2026-12-31");
+        check("reports: BDT separate", bdt[0]==0&&bdt[1]==400000&&bdt[2]==0);
+        double[] empty=Logic.reportTotals(rt,ram,rc,rda,"SAR","2025-01-01","2025-01-31");
+        check("reports: empty month zeros", empty[0]==0&&empty[1]==0&&empty[2]==0);
+        check("reports: null safe", Logic.reportTotals(null,null,null,null,"SAR","2026-12-01","2026-12-31")[1]==0);
+        check("reports: ragged arrays safe",
+            Logic.reportTotals(new String[]{"expense"},new double[]{5,6},
+                new String[]{"SAR"},new String[]{"2026-12-01"},"SAR",
+                "2026-12-01","2026-12-31")[1]==5);
         System.out.println("---- " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }
