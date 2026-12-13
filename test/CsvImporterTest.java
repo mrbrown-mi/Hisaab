@@ -1,5 +1,6 @@
-import com.mohammad.hisaabtracker.CsvImporter;
-import com.mohammad.hisaabtracker.Logic;
+import com.tracker.hisaab.CsvImporter;
+import com.tracker.hisaab.Logic;
+import com.tracker.hisaab.Currencies;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -49,7 +50,8 @@ public class CsvImporterTest {
         check("messy: transfer imported (not skipped)", r.transferRows == 1);
         check("messy: invalid rows = 3", r.invalidRows == 3);
         check("messy: valid rows = 6", r.rows.size() == 6);
-        check("messy: other currency counted", r.otherCurrencyRows == 1);
+        boolean usdRow=false; for (CsvImporter.Row row : r.rows) if ("USD".equals(row.currency)) usdRow=true;
+        check("messy: USD now a real currency", r.otherCurrencyRows == 0 && usdRow);
         String f1 = CsvImporter.fingerprint(r.rows.get(0).date, r.rows.get(0).amount, r.rows.get(0).type,
                 r.rows.get(0).category, r.rows.get(0).account, r.rows.get(0).note);
         String f2 = CsvImporter.fingerprint(r.rows.get(1).date, r.rows.get(1).amount, r.rows.get(1).type,
@@ -306,6 +308,40 @@ public class CsvImporterTest {
         check("swipe: zero reveal", Logic.swipeSnapTarget(60f, 0f) == 0f);
         check("avg: per entry", Logic.averagePerEntry(100, 4) == 25);
         check("avg: no entries", Logic.averagePerEntry(100, 0) == 0);
+
+
+        // v3.1 currencies / symbols / quotes
+        check("cur: 150+ currencies", Currencies.count() >= 150);
+        check("cur: SAR valid", Currencies.isValid("SAR"));
+        check("cur: lowercase normalized", "USD".equals(Currencies.normalize("usd", "SAR")));
+        check("cur: junk fallback", "SAR".equals(Currencies.normalize("ZZZ", "SAR")));
+        check("cur: SAR new sign", "\u20C1".equals(Currencies.symbol("SAR")));
+        check("cur: AED new sign", "\u20C3".equals(Currencies.symbol("AED")));
+        check("cur: BDT symbol", "\u09F3".equals(Currencies.symbol("BDT")));
+        check("cur: USD symbol", "$".equals(Currencies.symbol("USD")));
+        check("cur: EUR symbol", "\u20AC".equals(Currencies.symbol("EUR")));
+        check("cur: AUD disambiguated", "A$".equals(Currencies.symbol("AUD")));
+        check("cur: search rupee finds INR", Currencies.search("rupee").contains("INR"));
+        check("cur: search code", Currencies.search("kwd").contains("KWD"));
+        check("cur: name", "Saudi Riyal".equals(Currencies.name("SAR")));
+        check("rate: same currency 1", Currencies.defaultRate("SAR", "SAR") == 1);
+        check("rate: SAR->BDT about 32.5", Math.abs(Currencies.defaultRate("SAR", "BDT") - 32.53) < 0.1);
+        check("rate: BDT->SAR inverse", Math.abs(Currencies.defaultRate("BDT", "SAR")
+                * Currencies.defaultRate("SAR", "BDT") - 1) < 0.001);
+        check("rate: USD->EUR sane", Currencies.defaultRate("USD", "EUR") > 0.5
+                && Currencies.defaultRate("USD", "EUR") < 1.5);
+        check("rate: unknown defaults 1", Currencies.defaultRate("XPF", "SAR") == 1
+                && !Currencies.hasDefaultRate("XPF"));
+        check("rate: common pairs known", Currencies.hasDefaultRate("PKR")
+                && Currencies.hasDefaultRate("PHP") && Currencies.hasDefaultRate("IDR")
+                && Currencies.hasDefaultRate("QAR") && Currencies.hasDefaultRate("KWD")
+                && Currencies.hasDefaultRate("BHD") && Currencies.hasDefaultRate("OMR"));
+        check("csv: peso amount", "PHP".equals(CsvImporter.parseAmount("\u20B1 500", ',').currency));
+        check("csv: new riyal sign amount", "SAR".equals(CsvImporter.parseAmount("\u20C1 500", ',').currency));
+        check("quotes: 100+", Logic.QUOTES.length >= 100);
+        java.util.HashSet<String> quoteSet = new java.util.HashSet<String>();
+        for (String q : Logic.QUOTES) quoteSet.add(q);
+        check("quotes: all unique", quoteSet.size() == Logic.QUOTES.length);
 
         System.out.println("---- " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
