@@ -54,9 +54,8 @@ Inspired by the Paisa expense tracker's user experience. Hisaab is an
 independent app with original code and design, and is not affiliated with
 or endorsed by Paisa or its developer.
 
-**Built with Muse** — designed and built with Muse, Mohammad's personal
-AI agent, from the first idea through multi-currency support, CSV import,
-themes and this release.
+**Built with Muse** — designed and built with Muse, from the first idea
+through multi-currency support, CSV import, themes and this release.
 
 ## Building from source
 
@@ -247,9 +246,9 @@ endorsed by Paisa or its developer.
 
 ## Built with Muse
 
-Hisaab Tracker was designed and built with **Muse**, Mohammad's personal AI
-agent — from the first expense-tracker idea through the SAR + BDT design,
-Paisa CSV import, receipt attachments, and this release.
+Hisaab was designed and built with **Muse** — from the first
+expense-tracker idea through the SAR + BDT design, Paisa CSV import,
+receipt attachments, and this release.
 
 
 v3.1 (versionCode 15, built 13 December 2026): RENAMED to Hisaab, package
