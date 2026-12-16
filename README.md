@@ -57,4 +57,3 @@ A self-built APK uses a fresh signing key, so it cannot update an official insta
 
 **Built with Muse**.
 
-No license — all rights reserved.
