@@ -2,6 +2,12 @@
 
 Your daily hisaab — expenses, earnings, and savings in your currency. Fully offline, data stays on your phone.
 
+## Screenshots
+
+| Home | Reports | Export |
+| --- | --- | --- |
+| ![Home](screenshots/home.jpg) | ![Reports](screenshots/reports.jpg) | ![Export](screenshots/export.jpg) |
+
 ## Download
 
 Get the latest APK from the [latest release](https://github.com/mrbrown-mi/Hisaab/releases/latest).
