@@ -4,9 +4,9 @@ Your daily hisaab — expenses, earnings, and savings in your currency. Fully of
 
 ## Screenshots
 
-| Home | Reports | Export |
+| Home | Reports | Transactions |
 | --- | --- | --- |
-| ![Home](screenshots/home.jpg) | ![Reports](screenshots/reports.jpg) | ![Export](screenshots/export.jpg) |
+| ![Home](screenshots/home.png) | ![Reports](screenshots/reports.png) | ![Transactions](screenshots/transactions.png) |
 
 ## Download
 
