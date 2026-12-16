@@ -14,7 +14,7 @@ mkdir -p "$OUT_DIR" build/aab/base/manifest build/aab/base/dex
 rm -rf build/aab && mkdir -p build/aab/base/manifest build/aab/base/dex
 "$BT/aapt2" compile --dir res -o build/compiled.zip
 "$BT/aapt2" link --proto-format -o build/aab/base.apk -I "$ANDROID_JAR" --manifest AndroidManifest.xml \
-  --min-sdk-version 26 --target-sdk-version 36 --version-code 19 --version-name 3.5 build/compiled.zip
+  --min-sdk-version 26 --target-sdk-version 36 --version-code 22 --version-name 3.8 build/compiled.zip
 cd build/aab && unzip -q base.apk -d extracted && cd ../..
 cp build/aab/extracted/AndroidManifest.xml build/aab/base/manifest/
 cp build/aab/extracted/resources.pb build/aab/base/

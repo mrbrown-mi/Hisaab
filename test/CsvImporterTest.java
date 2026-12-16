@@ -418,6 +418,281 @@ public class CsvImporterTest {
             Logic.reportTotals(new String[]{"expense"},new double[]{5,6},
                 new String[]{"SAR"},new String[]{"2026-12-01"},"SAR",
                 "2026-12-01","2026-12-31")[1]==5);
+
+        // v3.6 reports by month/year: opening/closing/net
+        // Screenshot case: Dec income 800, expense 751.56 -> net 48.44
+        String[] pt={"income","expense","income","expense"};
+        double[] pam={800,751.56,2400,9685};
+        double[] pef={800,-751.56,2400,-9685};
+        String[] pda={"2026-12-01","2026-12-14","2026-11-05","2026-11-20"};
+        String[] dec=Logic.reportPeriodRange("Month","2026-12","2026-12-16");
+        check("v36: dec range", dec[0].equals("2026-12-01")&&dec[1].equals("2026-12-31")
+            &&dec[2].equals("2026-12-16")&&dec[3].equals("2026-11-01")&&dec[4].equals("2026-11-30"));
+        double[] decR=Logic.reportPeriod(394,pt,pam,pef,pda,dec[0],dec[2]);
+        check("v36: dec net 48.44", Math.abs(decR[5]-48.44)<0.001);
+        check("v36: dec opening", Math.abs(decR[0]-(394+2400-9685))<0.001);
+        check("v36: dec closing=opening+net", Math.abs(decR[1]-decR[0]-decR[5])<0.001&&Math.abs(decR[6])<0.001);
+        // future-dated excluded in current period, counted in past period
+        String[] ft={"expense","expense"}; double[] fam={100,50}; double[] fef={-100,-50};
+        String[] fda={"2026-12-10","2026-12-25"};
+        double[] curR=Logic.reportPeriod(0,ft,fam,fef,fda,dec[0],dec[2]);
+        check("v36: future excluded", curR[3]==100&&curR[1]==-100);
+        String[] past=Logic.reportPeriodRange("Month","2026-11","2026-12-16");
+        check("v36: past full month", past[2].equals("2026-11-30"));
+        // Dec->Jan rollover: Jan opening = Dec closing
+        String[] jan=Logic.reportPeriodRange("Month","2027-01","2027-01-10");
+        check("v36: jan prev is dec", jan[3].equals("2026-12-01")&&jan[4].equals("2026-12-31"));
+        double[] janR=Logic.reportPeriod(394,pt,pam,pef,pda,jan[0],jan[2]);
+        double[] decFull=Logic.reportPeriod(394,pt,pam,pef,pda,dec[0],dec[1]);
+        check("v36: jan opening=dec closing", Math.abs(janR[0]-decFull[1])<0.001);
+        // year mode
+        String[] yr=Logic.reportPeriodRange("Year","2026","2026-12-16");
+        check("v36: year range", yr[0].equals("2026-01-01")&&yr[1].equals("2026-12-31")
+            &&yr[2].equals("2026-12-16")&&yr[3].equals("2025-01-01"));
+        double[] yrR=Logic.reportPeriod(394,pt,pam,pef,pda,yr[0],yr[2]);
+        check("v36: year income/expense", yrR[2]==3200&&Math.abs(yrR[3]-10436.56)<0.001);
+        check("v36: year opening is accounts opening", yrR[0]==394);
+        // savings + Outside transfers reconcile via other
+        String[] st={"income","expense","saving","transfer","transfer","transfer"};
+        double[] sam={1000,400,100,200,50,999};
+        double[] sef={1000,-400,-100,200,-50,0}; // outside in, outside out, internal
+        String[] sda={"2026-12-01","2026-12-02","2026-12-03","2026-12-04","2026-12-05","2026-12-06"};
+        double[] sr=Logic.reportPeriod(0,st,sam,sef,sda,dec[0],dec[2]);
+        check("v36: net excl saving/transfer", sr[5]==600&&sr[4]==100);
+        check("v36: closing reconciles", sr[1]==650&&sr[6]==50);
+        // dual currency: BDT expense 400000 at 0.0305 SAR = 12200 converted (caller converts)
+        String[] dt={"income","expense"}; double[] dam={800,12200}; double[] def={800,-12200};
+        String[] dda={"2026-12-01","2026-12-02"};
+        double[] dr=Logic.reportPeriod(0,dt,dam,def,dda,dec[0],dec[2]);
+        check("v36: dual converted net", dr[5]==800-12200);
+        // empty period: opening=closing, zeros
+        double[] er=Logic.reportPeriod(500,pt,pam,pef,pda,"2025-06-01","2025-06-30");
+        check("v36: empty period", er[0]==500&&er[1]==500&&er[2]==0&&er[3]==0&&er[5]==0);
+        check("v36: null safe", Logic.reportPeriod(7,null,null,null,null,dec[0],dec[2])[0]==7);
+        // previous-period %
+        check("v36: pct income -67", Math.abs(Logic.pctChangeValue(800,2400)+66.667)<0.01);
+        check("v36: pct prev zero NaN", Double.isNaN(Logic.pctChangeValue(100,0)));
+        check("v36: days dec elapsed", Logic.daysInclusive("2026-12-01","2026-12-16")==16);
+        check("v36: days leap feb", Logic.daysInclusive("2028-02-01","2028-02-29")==29);
+        // PDF filename + pagination
+        check("v36: pdf name month", Logic.reportPdfFilename("Month","2026-12").equals("Hisaab-Report-2026-12.pdf"));
+        check("v36: pdf name year", Logic.reportPdfFilename("Year","2026").equals("Hisaab-Report-2026.pdf"));
+        check("v36: pdf 1 page", Logic.pdfPageCount(19,22,34)==1);
+        check("v36: pdf pages", Logic.pdfPageCount(100,22,34)==4);
+        check("v36: pdf rows page2", Logic.pdfRowsOnPage(100,22,34,1)==34);
+        check("v36: pdf rows last", Logic.pdfRowsOnPage(100,22,34,3)==10);
+        check("v36: pdf rows beyond", Logic.pdfRowsOnPage(100,22,34,9)==0);
+        check("v36: pdf empty 1 page", Logic.pdfPageCount(0,22,34)==1);
+
+        // ---- v3.7 main-currency-only reports (SAR main, BDT excluded) ----
+        // SAR Cash opening 394, BDT account opening 50000 (excluded).
+        // Dec: SAR income 800, SAR expense 751.56, BDT expense 400000,
+        // BDT income 90000, legacy SAR saving 100, cross transfer
+        // SAR->BDT 200 (main side -200), cross BDT->SAR 50 (main +50),
+        // internal SAR transfer 999 (0), future SAR expense 10.
+        String[] mt={"income","expense","expense","income","saving",
+            "transfer","transfer","transfer","expense"};
+        double[] mam={800,751.56,400000,90000,100,200,50,999,10};
+        double[] mef={800,-751.56,0,0,-100,-200,50,0,-10};
+        boolean[] minc={true,true,false,false,true,false,false,false,true};
+        String[] mda={"2026-12-01","2026-12-02","2026-12-03","2026-12-04",
+            "2026-12-05","2026-12-06","2026-12-07","2026-12-08","2026-12-25"};
+        double[] mr2=Logic.mainReportPeriod(394,mt,mam,mef,minc,mda,
+            "2026-12-01","2026-12-16");
+        check("v37: SAR income excl BDT", mr2[2]==800);
+        check("v37: SAR expense excl BDT", Math.abs(mr2[3]-751.56)<0.001);
+        check("v37: net 48.44", Math.abs(mr2[5]-48.44)<0.001);
+        check("v37: opening main only", mr2[0]==394);
+        check("v37: closing incl saving+cross transfers",
+            Math.abs(mr2[1]-(394+48.44-100-200+50))<0.001);
+        check("v37: other reconciles saving/cross",
+            Math.abs(mr2[6]-(-100-200+50))<0.001
+            && Math.abs(mr2[1]-mr2[0]-mr2[5]-mr2[6])<0.001);
+        check("v37: saving tracked", mr2[4]==100);
+        // switching main currency to BDT: only BDT entries count
+        double[] bef={0,0,-400000,90000,0,200,-50,0,0};
+        boolean[] binc={false,false,true,true,false,false,false,false,false};
+        double[] br=Logic.mainReportPeriod(50000,mt,mam,bef,binc,mda,
+            "2026-12-01","2026-12-16");
+        check("v37: BDT main income", br[2]==90000);
+        check("v37: BDT main expense", br[3]==400000);
+        check("v37: BDT main closing cross sides",
+            br[1]==50000+90000-400000+200-50);
+        check("v37: BDT main other is cross only", br[6]==150);
+        // before-period main effects land in opening; other-currency do not
+        String[] ot={"income","expense","transfer"};
+        double[] oam={1000,5000,300};
+        double[] oef={1000,0,-300};
+        boolean[] oinc={true,false,false};
+        String[] oda={"2026-11-15","2026-11-16","2026-11-17"};
+        double[] orr=Logic.mainReportPeriod(0,ot,oam,oef,oinc,oda,
+            "2026-12-01","2026-12-16");
+        check("v37: opening from prior main effects", orr[0]==700&&orr[1]==700);
+        check("v37: main report null safe",
+            Logic.mainReportPeriod(7,null,null,null,null,null,
+                "2026-12-01","2026-12-16")[0]==7);
+        // statement filename / dates
+        check("v37: statement name month",
+            Logic.statementPdfFilename("Month","2026-12")
+                .equals("Hisaab-Statement-2026-12.pdf"));
+        check("v37: statement name year",
+            Logic.statementPdfFilename("Year","2026")
+                .equals("Hisaab-Statement-2026.pdf"));
+        check("v37: statement date", Logic.statementDate("2026-12-01")
+            .equals("12/1/2026"));
+        check("v37: statement range",
+            Logic.statementRangeLabel("2026-12-01","2026-12-16")
+                .equals("Dec 1, 2026 \u2013 Dec 16, 2026"));
+        // Transactions filters: legacy Saving only under All
+        check("v37: filter normalize saving->all",
+            Logic.normalizeTxFilter("Saving").equals("All"));
+        check("v37: filter normalize transfers",
+            Logic.normalizeTxFilter("Transfers").equals("Transfer"));
+        check("v37: legacy saving under All",
+            Logic.txTypeMatchesFilter("All","saving"));
+        check("v37: legacy saving not under Expense",
+            !Logic.txTypeMatchesFilter("Expense","saving"));
+        check("v37: transfer filter",
+            Logic.txTypeMatchesFilter("Transfer","transfer")
+            &&!Logic.txTypeMatchesFilter("Transfer","expense"));
+        // form initial type: legacy saving kept on edit, not for new
+        check("v37: edit legacy saving keeps type",
+            Logic.formInitialType("saving",null,"expense",false).equals("saving"));
+        check("v37: new saving request -> expense",
+            Logic.formInitialType(null,null,"saving",false).equals("expense"));
+        check("v37: goal contribution keeps saving",
+            Logic.formInitialType(null,null,"saving",true).equals("saving"));
+        check("v37: new income/transfer kept",
+            Logic.formInitialType(null,null,"income",false).equals("income")
+            &&Logic.formInitialType(null,null,"transfer",false).equals("transfer"));
+        // grouping keys/labels (2026-12-16 is a Wednesday)
+        check("v37: group daily key",
+            Logic.txGroupKey("2026-12-16","Daily").equals("2026-12-16"));
+        check("v37: group daily label",
+            Logic.txGroupLabel("2026-12-16","Daily","2026-12-16")
+                .equals("Wed, Dec 16"));
+        check("v37: group daily label other year",
+            Logic.txGroupLabel("2025-12-16","Daily","2026-12-16")
+                .equals("Tue, Dec 16, 2025"));
+        check("v37: group weekly monday",
+            Logic.txGroupKey("2026-12-16","Weekly").equals("2026-12-14"));
+        check("v37: group weekly sunday belongs to prior monday",
+            Logic.txGroupKey("2026-12-20","Weekly").equals("2026-12-14"));
+        check("v37: group weekly label",
+            Logic.txGroupLabel("2026-12-14","Weekly","2026-12-16")
+                .equals("Dec 14 \u2013 Dec 20"));
+        check("v37: group monthly",
+            Logic.txGroupKey("2026-12-16","Monthly").equals("2026-12")
+            &&Logic.txGroupLabel("2026-12","Monthly","2026-12-16")
+                .equals("December 2026"));
+        check("v37: group yearly",
+            Logic.txGroupKey("2026-12-16","Yearly").equals("2026")
+            &&Logic.txGroupLabel("2026","Yearly","2026-12-16").equals("2026"));
+        check("v37: granularity normalize",
+            Logic.normalizeTxGranularity("bogus").equals("Daily")
+            &&Logic.normalizeTxGranularity("Weekly").equals("Weekly"));
+        // signed amounts + relative day
+        check("v37: signed income/expense/saving",
+            Logic.signedTxAmount("income",5,0,0)==5
+            &&Logic.signedTxAmount("expense",5,0,0)==-5
+            &&Logic.signedTxAmount("saving",5,0,0)==-5);
+        check("v37: signed transfers",
+            Logic.signedTxAmount("transfer",5,0,9)==5
+            &&Logic.signedTxAmount("transfer",5,9,0)==-5
+            &&Logic.signedTxAmount("transfer",5,9,10)==0);
+        check("v37: relative today/yesterday/date",
+            Logic.relativeDayLabel("2026-12-16","2026-12-16").equals("Today")
+            &&Logic.relativeDayLabel("2026-12-15","2026-12-16").equals("Yesterday")
+            &&Logic.relativeDayLabel("2026-12-14","2026-12-16").equals("Dec 14"));
+
+        // ---- v3.8 greetings, labels, export periods, rate swap ----
+        check("v38: greeting deterministic",
+            Logic.greetingFor(9,42).equals(Logic.greetingFor(9,42)));
+        java.util.HashSet<String> greets=new java.util.HashSet<>();
+        for(int seed=0;seed<40;seed++) greets.add(Logic.greetingFor(20,seed));
+        check("v38: greeting rotation has casual + evening",
+            greets.contains("Good evening")&&greets.contains("Hey")
+            &&greets.contains("Hiya")&&greets.contains("Howdy"));
+        check("v38: month chip label",
+            Logic.monthChipLabel("2026-12").equals("Dec 26")
+            &&Logic.monthChipLabel("2025-01").equals("Jan 25"));
+        check("v38: month year short label",
+            Logic.monthYearShortLabel("2026-12").equals("Dec '26"));
+        String today38="2026-12-16";
+        String[] shown=Logic.exportPeriodRange("shown",today38,
+            "2026-11-01","2026-11-30","2023-08-15");
+        check("v38: export shown = report month",
+            shown[0].equals("2026-11-01")&&shown[1].equals("2026-11-30")
+            &&shown[3].equals("November 2026"));
+        String[] tm=Logic.exportPeriodRange("thisMonth",today38,
+            "2026-11-01","2026-11-30","2023-08-15");
+        check("v38: export this month capped today",
+            tm[0].equals("2026-12-01")&&tm[1].equals("2026-12-31")
+            &&tm[2].equals("2026-12-16"));
+        String[] lm=Logic.exportPeriodRange("lastMonth",today38,
+            "2026-12-01","2026-12-31","2023-08-15");
+        check("v38: export last month",
+            lm[0].equals("2026-11-01")&&lm[1].equals("2026-11-30")
+            &&lm[2].equals("2026-11-30"));
+        String[] l3=Logic.exportPeriodRange("last3",today38,
+            "2026-12-01","2026-12-31","2023-08-15");
+        check("v38: export last 3 complete months",
+            l3[0].equals("2026-09-01")&&l3[1].equals("2026-11-30"));
+        String[] l6=Logic.exportPeriodRange("last6",today38,
+            "2026-12-01","2026-12-31","2023-08-15");
+        check("v38: export last 6 complete months",
+            l6[0].equals("2026-06-01")&&l6[1].equals("2026-11-30"));
+        String[] ty=Logic.exportPeriodRange("thisYear",today38,
+            "2026-12-01","2026-12-31","2023-08-15");
+        check("v38: export this year capped",
+            ty[0].equals("2026-01-01")&&ty[1].equals("2026-12-31")
+            &&ty[2].equals("2026-12-16"));
+        String[] ly=Logic.exportPeriodRange("lastYear",today38,
+            "2026-12-01","2026-12-31","2023-08-15");
+        check("v38: export last year",
+            ly[0].equals("2025-01-01")&&ly[1].equals("2025-12-31"));
+        String[] y24=Logic.exportPeriodRange("year:2024",today38,
+            "2026-12-01","2026-12-31","2023-08-15");
+        check("v38: export specific year",
+            y24[0].equals("2024-01-01")&&y24[1].equals("2024-12-31")
+            &&y24[3].equals("2024"));
+        String[] all=Logic.exportPeriodRange("all",today38,
+            "2026-12-01","2026-12-31","2023-08-15");
+        check("v38: export all time from earliest",
+            all[0].equals("2023-08-15")&&all[2].equals("2026-12-16"));
+        String[] custom=Logic.exportPeriodRange("custom:2025-03",today38,
+            "2026-12-01","2026-12-31","2023-08-15");
+        check("v38: export custom month",
+            custom[0].equals("2025-03-01")&&custom[1].equals("2025-03-31")
+            &&custom[3].equals("March 2025"));
+        String[] future=Logic.exportPeriodRange("custom:2027-02",today38,
+            "2026-12-01","2026-12-31","2023-08-15");
+        check("v38: export future month empty eff",
+            future[2].compareTo(future[0])<0);
+        check("v38: statement range filename month",
+            Logic.statementRangeFilename("2026-11-01","2026-11-30")
+                .equals("Hisaab-Statement-2026-11.pdf"));
+        check("v38: statement range filename year",
+            Logic.statementRangeFilename("2025-01-01","2025-12-31")
+                .equals("Hisaab-Statement-2025.pdf"));
+        check("v38: statement range filename span",
+            Logic.statementRangeFilename("2026-09-01","2026-11-30")
+                .equals("Hisaab-Statement-2026-09-01_to_2026-11-30.pdf"));
+        check("v38: invert rate",
+            Math.abs(Logic.invertRate(32.0)-1.0/32.0)<1e-12
+            &&Math.abs(Logic.invertRate(Logic.invertRate(0.031))-0.031)<1e-12
+            &&Logic.invertRate(0)==0&&Logic.invertRate(-2)==0);
+        // Jan boundary: last month / last3 cross the year
+        String[] janLm=Logic.exportPeriodRange("lastMonth","2027-01-10",
+            "2027-01-01","2027-01-31","2023-08-15");
+        check("v38: export last month across year",
+            janLm[0].equals("2026-12-01")&&janLm[1].equals("2026-12-31"));
+        String[] janL3=Logic.exportPeriodRange("last3","2027-01-10",
+            "2027-01-01","2027-01-31","2023-08-15");
+        check("v38: export last3 across year",
+            janL3[0].equals("2026-10-01")&&janL3[1].equals("2026-12-31"));
+
+
         System.out.println("---- " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }

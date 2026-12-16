@@ -7,7 +7,7 @@ ads, no tracking — your data stays on your phone.
 
 ## Download
 
-**[⬇ Download Hisaab v3.5 (APK)](https://github.com/mrbrown-mi/Hisaab/releases/tag/v3.5)**
+**[⬇ Download Hisaab v3.8 (APK)](https://github.com/mrbrown-mi/Hisaab/releases/tag/v3.8)**
 
 1. Download `Hisaab.apk` from the release page.
 2. Open it on your Android phone and allow install if asked.
@@ -35,9 +35,21 @@ Categories in an old backup are restored exactly as they were.
   with balance charts and per-account transactions
 - **8 unique themes** (Peach, Teal, Midnight, Rose, Forest, Royal, Sand,
   Lavender) recoloring the whole app, light/dark/system
-- Reports with insights, category and account detail pages, search
+- **Reports by month** (Dec 26 style chips) with Opening / Closing /
+  Income / Expense / Net balance cards, calculated from main-currency
+  accounts only, plus Quick Insights and category breakdown
+- **Statement PDF export** from the Reports export icon, with period
+  selector (This/Last month, Last 3/6 months, This/Last year, All time,
+  Custom month) and preview before saving
+- **Transactions screen** — Expense/Income/Transfer, Daily/Weekly/
+  Monthly/Yearly grouping, fast loading
+- Animated Total balance card with Dec '26 month label, varied
+  greetings, profile picture on Home, sticky section headers
+- Currency selection from the profile card: in Dual mode choose which
+  currency is main; in Single mode pick any currency
 - Receipt photo attachments, people & places tagging
-- Flexible CSV import (including Paisa exports) and CSV export
+- Import from CSV — compatible with CSV exports from other expense
+  apps — and CSV export
 - Full backup & restore in one file, receipts included
 - 120 economy quotes on Home, transparent logo blending with your theme
 - Check for updates from About (opens GitHub releases)
@@ -50,12 +62,9 @@ Categories in an old backup are restored exactly as they were.
 
 ## Credits
 
-Inspired by the Paisa expense tracker's user experience. Hisaab is an
-independent app with original code and design, and is not affiliated with
-or endorsed by Paisa or its developer.
+Hisaab is an independent app with original code and design.
 
-**Built with Muse** — designed and built with Muse, from the first idea
-through multi-currency support, CSV import, themes and this release.
+**Built with Muse**.
 
 ## Building from source
 
@@ -100,7 +109,7 @@ calculator keypad layout: keys are weighted LinearLayout rows with button
 min-width cleared (a wrap-content GridLayout + Buttons' 88dp default min
 width overflowed the dialog), plus an expression-result preview.
 v2.0 (versionCode 4) is a major UI redesign in a warm cream/peach/brown
-theme inspired by the user's Paisa screenshots (original implementation):
+theme inspired by the user's another expense app screenshots (original implementation):
 bottom nav Home/Accounts/Reports/Search, greeting + avatar, peach total
 balance card with month selector, hide-amounts eye and Kept % pill,
 In/Out/Kept tiles with % vs previous month, overview cards (accounts,
@@ -115,7 +124,7 @@ progress bars. New prefs (theme, hide amounts, main currency) are stored in
 the same JSON and included in backups; v1.x data loads unchanged.
 
 v2.1 (versionCode 5) adds flexible CSV import (Profile sheet -> Data &
-Backup -> Import from Paisa (CSV), also Settings -> Backup & restore):
+Backup -> Import from another expense app (CSV), also Settings -> Backup & restore):
 delimiter/header-synonym detection, many date/amount formats, signed
 amounts, debit/credit columns, duplicate skipping (safe to re-import),
 transfers imported (see v2.2), other currencies imported as SAR with the original
@@ -123,12 +132,12 @@ noted, preview before committing, safety copy + rollback. Parser is pure
 Java in CsvImporter.java; synthetic tests in test/ run on a JVM:
 javac -encoding UTF-8 -d test/classes src/com/tracker/hisaab/CsvImporter.java src/com/tracker/hisaab/Logic.java src/com/tracker/hisaab/Currencies.java test/CsvImporterTest.java && java -cp test/classes CsvImporterTest test
 
-v2.2 (versionCode 6) fixes Paisa import balances: transfers are now a
+v2.2 (versionCode 6) fixes another expense app import balances: transfers are now a
 first-class type (from/to accounts, or single-account in/out; opening/
 initial-balance rows import as transfer-in) instead of being skipped.
 Transfers and balance adjustments affect account/total balances and trend
 charts only — never In/Out/Kept, reports, budgets, goals or category
-spending. Re-importing the same Paisa CSV after v2.1 recognizes the
+spending. Re-importing the same another expense app CSV after v2.1 recognizes the
 already-imported income/expense rows as duplicates (fingerprint unchanged)
 and adds only the previously-skipped transfers; the import preview shows
 transfer count, net balance effect, per-account effect, assumed-direction
@@ -216,7 +225,7 @@ rounded/square/circle and size), Transaction Row Layout (time/account/
 category/person-place/description toggles, compact rows, live preview),
 Reorder accounts, Manage (budgets/goals/templates/loans links plus
 accounts & categories management), Data & Backup, Privacy, About (with
-Paisa acknowledgements). All preferences persist in the data JSON
+acknowledgements). All preferences persist in the data JSON
 "settings" object, are included in backup/restore, and default to the
 previous behaviour for old backups. Tests: 129 JVM checks.
 
@@ -240,14 +249,12 @@ all transactions). Detail screens stack with scroll memory preserved.
 
 ## Acknowledgements
 
-Inspired by the Paisa expense tracker's user experience. Hisaab Tracker is an
-independent app with original code and design, and is not affiliated with or
-endorsed by Paisa or its developer.
+Hisaab is an independent app with original code and design.
 
 ## Built with Muse
 
 Hisaab was designed and built with **Muse** — from the first
-expense-tracker idea through the SAR + BDT design, Paisa CSV import,
+expense-tracker idea through the SAR + BDT design, CSV import,
 receipt attachments, and this release.
 
 
@@ -285,3 +292,16 @@ background is transparent (flood-fill removal incl. handle/arrow loops)
 so the active theme shows through on Home, About, splash and dialogs;
 the launcher icon keeps its white adaptive background for readability.
 Installs over v3.4 with data preserved exactly. Tests: 218 JVM checks.
+
+v3.8 (versionCode 22, built 16 December 2026): Reports are month-only
+with Dec 26 style chips and Opening/Closing/Income/Expense/Net balance
+cards calculated from main-currency accounts only. Statement PDF export
+via the Reports header export icon, with period selector (This/Last
+month, Last 3/6 months, This/Last year, All time, Custom month) and
+preview. Transactions screen redesigned (Expense/Income/Transfer only,
+Daily/Weekly/Monthly/Yearly grouping, faster loading). Profile picture
+only on Home; sticky logo + title headers in Accounts/Reports. Animated
+Total balance card with Dec '26 label and varied greetings. Currency
+selection from the profile card (Dual: choose main; Single: pick any).
+CSV import naming cleaned up, compatibility unchanged. Installs over
+v3.5 with data preserved. Tests: 305 JVM checks.
